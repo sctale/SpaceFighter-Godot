@@ -206,6 +206,9 @@ func _draw_upgrade(vw: float, vh: float, st: float, sb: float, flash: String) ->
 	var opt_h := 108.0
 	var gap := 10.0
 	var start_y := card.position.y + 112.0
+	var kind_of := {"damage": "攻击", "nova": "攻击", "overdrive": "攻击", "break": "攻击",
+		"hull": "防御", "shield": "防御", "drone": "辅助", "crate": "辅助",
+		"speed": "机动", "rift": "裂隙"}
 	for i in range(main.upgrade_options.size()):
 		var opt: Dictionary = main.upgrade_options[i]
 		var r := Rect2(card.position.x + 22.0, start_y + i * (opt_h + gap),
@@ -214,14 +217,22 @@ func _draw_upgrade(vw: float, vh: float, st: float, sb: float, flash: String) ->
 		if pressed:
 			r.position.y += 2.0
 		upgrade_buttons[str(i)] = r
+		# v1.14.0：卡片错峰从右侧滑入
+		var ck := _ease_out(clampf((_modal_t - 0.12 - i * 0.08) / 0.28, 0.0, 1.0))
+		var rd := Rect2(r.position + Vector2((1.0 - ck) * 46.0, 0.0), r.size)
 		var tint: Color = skin.ACCENT_BLUE
 		if opt.has("tint"):
 			tint = Color.html(String(opt["tint"]))
-		skin.panel(self, r, skin.CREAM, 18.0, tint, 2.5, not pressed)
-		self.draw_circle(r.position + Vector2(36, 54), 24.0,
+		skin.panel(self, rd, skin.CREAM, 18.0, tint, 2.5, not pressed)
+		# 顶部类别色条 + 右上类别名
+		self.draw_rect(Rect2(rd.position.x + 16.0, rd.position.y + 1.0, rd.size.x - 32.0, 4.0), tint)
+		var kind_label := String(kind_of.get(String(opt.get("id", "")), "强化"))
+		skin.text_right(self, rd.end.x - 50.0, rd.position.y + 27.0, kind_label, 11,
+			Color(tint.r, tint.g, tint.b, 0.95))
+		self.draw_circle(rd.position + Vector2(36, 54), 24.0,
 			Color(tint.r, tint.g, tint.b, 0.18))
-		self.draw_arc(r.position + Vector2(36, 54), 24.0, 0, TAU, 32, tint, 2.0, true)
-		var ic := r.position + Vector2(36, 54)
+		self.draw_arc(rd.position + Vector2(36, 54), 24.0, 0, TAU, 32, tint, 2.0, true)
+		var ic := rd.position + Vector2(36, 54)
 		var ic_col := skin.INK
 		match String(opt.get("icon", "burst")):
 			"ship":
@@ -242,17 +253,17 @@ func _draw_upgrade(vw: float, vh: float, st: float, sb: float, flash: String) ->
 			skin.glow(self, ic, 30.0, tint, 5, 0.25)
 		var label := String(opt.get("name", "强化"))
 		var stacks := int(opt.get("stacks", 0))
-		skin.text(self, r.position + Vector2(70, 40), label, skin.TEXT_LG, skin.INK)
-		skin.text(self, r.position + Vector2(70, 64), String(opt.get("desc", "")),
+		skin.text(self, rd.position + Vector2(70, 40), label, skin.TEXT_LG, skin.INK)
+		skin.text(self, rd.position + Vector2(70, 64), String(opt.get("desc", "")),
 			skin.TEXT_SM, Color(skin.INK_SOFT.r, skin.INK_SOFT.g, skin.INK_SOFT.b, 0.9))
 		# 当前→升级后层数（纯算术，卡池已滤满级）；免费游戏无货币消耗
 		var prog := "当前 ×%d → 升级后 ×%d" % [stacks, stacks + 1] if stacks > 0 \
 			else "本次强化 +1 · 无消耗"
-		skin.text(self, r.position + Vector2(70, 88), prog, skin.TEXT_XS,
+		skin.text(self, rd.position + Vector2(70, 88), prog, skin.TEXT_XS,
 			Color(tint.r, tint.g, tint.b, 0.95))
-		skin.keycap(self, Rect2(r.end.x - 40.0, r.position.y + 12.0, 24.0, 22.0),
+		skin.keycap(self, Rect2(rd.end.x - 40.0, rd.position.y + 12.0, 24.0, 22.0),
 			str(i + 1), 10)
-		skin.icon_chevron(self, r.position + Vector2(r.size.x - 30.0, 54.0),
+		skin.icon_chevron(self, rd.position + Vector2(rd.size.x - 30.0, 54.0),
 			10.0, tint, 1.0)
 	skin.text_center(self, vw * 0.5, card.end.y - 18.0,
 		"选择后立即生效 · 进入下一星区", 11, skin.INK_SOFT, 0)
@@ -339,20 +350,29 @@ func _draw_results(vw: float, vh: float, st: float, sb: float, flash: String) ->
 	skin.text_center(self, vw * 0.5, card.position.y + 74.0,
 		"裂隙尽头 · 你带着信号回来了" if won else "信号消失在裂隙深处", 11, skin.INK_SOFT, 0)
 	# 三星评级（参考《像素飞机大战》）：1=活下来；2=击杀/擦弹达标；3=满船体且分数达标
+	# v1.14.0：星级逐颗弹入（0.35s 起每颗间隔 0.16s）
 	var star_y := card.position.y + 150.0
 	for i in range(3):
 		var sp := Vector2(vw * 0.5 + (i - 1) * 62.0, star_y)
 		if i < int(main.stars):
-			skin.glow(self, sp, 30.0, skin.GOLD, 5, 0.20)
-			skin.icon_star(self, sp, 21.0, skin.GOLD)
+			var sk := _ease_out(clampf((_modal_t - 0.35 - i * 0.16) / 0.30, 0.0, 1.0))
+			if sk > 0.0:
+				skin.glow(self, sp, 30.0 * sk, skin.GOLD, 5, 0.20 * sk)
+				skin.icon_star(self, sp, 21.0 * (0.55 + 0.45 * sk), skin.GOLD)
 		else:
 			skin.icon_star(self, sp, 21.0,
 				Color(skin.INK_SOFT.r, skin.INK_SOFT.g, skin.INK_SOFT.b, 0.28))
 	skin.text_center(self, vw * 0.5, star_y + 42.0, "评级 %s" % grade, 13, tint, 0)
-	skin.text_center(self, vw * 0.5, card.position.y + 228.0, "%d" % int(main.score), 44, skin.INK, 0)
+	# 分数滚动 count-up（0.15s 起 0.85s 内滚完）
+	var cnt := _ease_out(clampf((_modal_t - 0.15) / 0.85, 0.0, 1.0))
+	var shown := int(roundf(float(main.score) * cnt))
+	skin.text_center(self, vw * 0.5, card.position.y + 228.0, "%d" % shown, 44, skin.INK, 0)
 	skin.text_center(self, vw * 0.5, card.position.y + 248.0, "得分", 10, skin.INK_SOFT, 0)
-	if int(main.score) >= int(main.best_score) and int(main.score) > 0:
-		var rr := Rect2(vw * 0.5 - 74.0, card.position.y + 258.0, 148.0, 24.0)
+	# 新纪录徽章：分数滚动完后弹入（1.02s 之后）
+	if int(main.score) >= int(main.best_score) and int(main.score) > 0 \
+			and _modal_t > 1.02:
+		var nk := _ease_out(clampf((_modal_t - 1.02) / 0.22, 0.0, 1.0))
+		var rr := Rect2(vw * 0.5 - 74.0, card.position.y + 258.0 + (1.0 - nk) * 6.0, 148.0, 24.0)
 		skin.panel(self, rr, skin.GOLD, 8.0, skin.BORDER, 2.0, false)
 		skin.text_center(self, vw * 0.5, rr.position.y + 17.0, "新纪录", 11, skin.BG_PRIMARY, 0)
 	var zn: String = String(UIMenu.ZONE_NAMES[clampi((int(main.zone) - 1) % 10, 0, 9)])
@@ -438,7 +458,30 @@ func _draw_banners(vw: float, vh: float, st: float) -> void:
 		var a := clampf(_warning_t / 0.5, 0.0, 1.0)
 		var y := st + vh * 0.40
 		draw_rect(Rect2(0, y - 40.0, vw, 80.0), Color(skin.WARNING_BG.r, skin.WARNING_BG.g, skin.WARNING_BG.b, 0.72 * a))
-		skin.icon_chevron(self, Vector2(vw * 0.5 - 150.0, y + 8.0), 18.0, Color(skin.WARNING_TINT.r, skin.WARNING_TINT.g, skin.WARNING_TINT.b, a), -1.0)
-		skin.icon_chevron(self, Vector2(vw * 0.5 + 150.0, y + 8.0), 18.0, Color(skin.WARNING_TINT.r, skin.WARNING_TINT.g, skin.WARNING_TINT.b, a), 1.0)
-		skin.text_center(self, vw * 0.5, y + 18.0, "W A R N I N G", 30, Color(skin.WHITE.r, skin.WHITE.g, skin.WHITE.b, a), 3)
-		skin.text_center(self, vw * 0.5, y + 36.0, "大型旗舰接近", 11, Color(skin.WARNING_TEXT.r, skin.WARNING_TEXT.g, skin.WARNING_TEXT.b, a), 0)
+		# v1.14.0：横幅内扫光 + 箭头左右脉动 + 文字呼吸
+		var sweep_x := fposmod(_t * 260.0, vw + 160.0) - 80.0
+		draw_rect(Rect2(sweep_x, y - 40.0, 70.0, 80.0), Color(1.0, 0.5, 0.3, 0.10 * a))
+		var cx := 150.0 + 8.0 * sin(_t * 10.0)
+		skin.icon_chevron(self, Vector2(vw * 0.5 - cx, y + 8.0), 18.0,
+			Color(skin.WARNING_TINT.r, skin.WARNING_TINT.g, skin.WARNING_TINT.b, a), -1.0)
+		skin.icon_chevron(self, Vector2(vw * 0.5 + cx, y + 8.0), 18.0,
+			Color(skin.WARNING_TINT.r, skin.WARNING_TINT.g, skin.WARNING_TINT.b, a), 1.0)
+		skin.text_center(self, vw * 0.5, y + 18.0, "W A R N I N G", 30,
+			Color(skin.WHITE.r, skin.WHITE.g, skin.WHITE.b, a * (0.72 + 0.28 * sin(_t * 14.0))), 3)
+		skin.text_center(self, vw * 0.5, y + 36.0, "大型旗舰接近", 11,
+			Color(skin.WARNING_TEXT.r, skin.WARNING_TEXT.g, skin.WARNING_TEXT.b, a), 0)
+	# v1.14.0：Boss 阶段切换横幅（阶段 II / III）
+	if float(main.phase_banner_t) > 0.0:
+		var pt: float = float(main.phase_banner_t)
+		var k_in := clampf((1.4 - pt) / 0.18, 0.0, 1.0)
+		var pa := clampf(pt / 0.35, 0.0, 1.0) * k_in
+		var py := st + vh * 0.50
+		var half := 150.0 * _ease_out(k_in)
+		draw_rect(Rect2(vw * 0.5 - half, py - 24.0, half * 2.0, 48.0),
+			Color(skin.BG_PRIMARY.r, skin.BG_PRIMARY.g, skin.BG_PRIMARY.b, 0.72 * pa))
+		draw_rect(Rect2(vw * 0.5 - half, py - 24.0, half * 2.0, 2.0),
+			Color(skin.PINK.r, skin.PINK.g, skin.PINK.b, 0.85 * pa))
+		draw_rect(Rect2(vw * 0.5 - half, py + 22.0, half * 2.0, 2.0),
+			Color(skin.PINK.r, skin.PINK.g, skin.PINK.b, 0.85 * pa))
+		skin.text_center(self, vw * 0.5, py + 9.0, String(main.phase_banner_text), 24,
+			Color(skin.WHITE.r, skin.WHITE.g, skin.WHITE.b, pa), 2)

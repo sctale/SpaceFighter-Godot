@@ -104,6 +104,8 @@ var tutorial_t := 0.0        # 本局游戏内计时（引导提示时间窗）
 var nova_ready_t := 0.0      # 星爆刚充满的提示脉冲剩余（纯视觉）
 var _nova_was_ready := false
 var nova_ready_shown := false  # 新手局首次就绪浮动提示已显示
+var phase_banner_t := 0.0      # v1.14.0 Boss 阶段切换横幅剩余（纯视觉）
+var phase_banner_text := ""
 var sfx: Sfx
 var music: MusicPlayer
 var ui_font: Font
@@ -371,6 +373,15 @@ func _ready() -> void:
 			player_lives = 1
 			player_shields = 0
 			player_invuln = 99.0
+		elif _shot_mode == "boss_phase":
+			# v1.14.0：Boss 阶段切换横幅（强制进入第 2 阶段）
+			in_menu = false
+			_reset_game()
+			zone = 1
+			_start_boss()
+			boss.entered = true
+			boss.pos = Vector2(view_size.x * 0.5, 260.0)
+			_on_boss_phase(1)
 		_shot_taken = false
 
 
@@ -761,8 +772,20 @@ func _run_selftest() -> void:
 		failures += 1
 		print("SELFTEST_FAIL tutorial runs")
 
+	# 16) v1.14.0：Boss 阶段切换横幅（阶段 II / III）
+	_reset_game()
+	phase_banner_t = 0.0
+	_on_boss_phase(1)
+	if phase_banner_t <= 0.0 or phase_banner_text != "阶段 II":
+		failures += 1
+		print("SELFTEST_FAIL phase banner II")
+	_on_boss_phase(2)
+	if phase_banner_t <= 0.0 or phase_banner_text != "阶段 III":
+		failures += 1
+		print("SELFTEST_FAIL phase banner III")
+
 	if failures == 0:
-		print("SELFTEST_OK n=15")
+		print("SELFTEST_OK n=16")
 	else:
 		print("SELFTEST_FAIL n=%d" % failures)
 	get_tree().quit(0 if failures == 0 else 1)
@@ -801,7 +824,7 @@ func _process(delta: float) -> void:
 	if _shot_mode != "" and not _shot_taken:
 		_shot_t += delta
 		var wait := 3.6 if (_shot_mode == "play" or _shot_mode.begins_with("boss")) else 1.6
-		if _shot_mode == "nova_ready":
+		if _shot_mode == "nova_ready" or _shot_mode == "boss_phase":
 			wait = 0.55
 		if _shot_mode == "bossdeploy":
 			wait = 0.15
@@ -869,6 +892,7 @@ func _process(delta: float) -> void:
 	# v1.13.0：新手引导时间窗与星爆就绪脉冲（真实时间，暂停/升级时冻结）
 	tutorial_t += delta
 	nova_ready_t = maxf(0.0, nova_ready_t - delta)
+	phase_banner_t = maxf(0.0, phase_banner_t - delta)
 
 	if shake_t > 0.0:
 		shake_t = maxf(0.0, shake_t - delta)
@@ -1240,10 +1264,16 @@ func _boss_shake(amount_px: float, dur: float) -> void:
 	_add_shake(amount_px, dur)
 
 
-func _on_boss_phase(_phase: int) -> void:
+func _on_boss_phase(phase: int) -> void:
 	# Unity：阶段切换给玩家 0.75s 无敌 + hitstop 0.06
 	player_invuln = maxf(player_invuln, CFG.INVULN_ON_BOSS_PHASE)
 	_feel_freeze(CFG.FREEZE_PHASE)
+	# v1.14.0：阶段切换横幅（阶段 II / 阶段 III）+ 浮动字样
+	phase_banner_t = 1.4
+	phase_banner_text = "阶段 II" if phase <= 1 else "阶段 III"
+	if fx != null and boss != null:
+		fx.float_text(boss.pos + Vector2(0, -boss.size), "阶段 %d" % (phase + 1),
+			Color.html("#FF6B9D"), 16)
 
 
 func _on_boss_desperate() -> void:
@@ -2036,6 +2066,7 @@ func _reset_game() -> void:
 	nova_ready_t = 0.0
 	_nova_was_ready = false
 	nova_ready_shown = false
+	phase_banner_t = 0.0
 	player_pos = Vector2(view_size.x * 0.5, view_size.y - CFG.RESPAWN_INSET - safe_bottom)
 	player_lives = int(upgrades["max_hull"])
 	player_invuln = CFG.INVULN_ON_SPAWN

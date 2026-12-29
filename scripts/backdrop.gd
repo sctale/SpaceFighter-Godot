@@ -38,6 +38,8 @@ var moon_rect: ColorRect
 var moon_mat: ShaderMaterial
 var stars: Array = []
 var rain: Array = []
+var streaks: Array = []       # v1.14.0 战斗星尘速度线（纵深滑流）
+var _streak_k := 0.0
 var use_shader := true
 
 # 动态天气（参考《像素飞机大战》的云/闪电/雷雨）：clear / rain / storm
@@ -116,6 +118,7 @@ func _ready() -> void:
 	add_child(moon_rect)
 	_init_stars()
 	_init_rain()
+	_init_streaks()
 	_resize()
 	_apply_palette(0, true)
 	get_viewport().size_changed.connect(_resize)
@@ -141,6 +144,18 @@ func _init_rain() -> void:
 			"speed": _rng.randf_range(0.55, 1.35),
 			"len": _rng.randf_range(12.0, 30.0),
 			"alpha": _rng.randf_range(0.16, 0.44),
+		})
+
+
+func _init_streaks() -> void:
+	streaks.clear()
+	for i in range(30):
+		streaks.append({
+			"u": _rng.randf(),
+			"v": _rng.randf(),
+			"speed": _rng.randf_range(0.55, 1.35),
+			"len": _rng.randf_range(14.0, 46.0),
+			"alpha": _rng.randf_range(0.05, 0.16),
 		})
 
 
@@ -203,6 +218,14 @@ func _process(delta: float) -> void:
 		moon_rect.visible = show_orbs
 		moon_rect.modulate = Color(1.0, 1.0, 1.0, 1.0) if show_orbs else Color(1.0, 1.0, 1.0, 0.0)
 	_scroll += delta * speed * 0.06
+	# v1.14.0：战斗时星尘速度线渐显、向下滑流；菜单淡出
+	_streak_k = lerpf(_streak_k, 0.0 if menu else 1.0, 1.0 - exp(-2.6 * delta))
+	if _streak_k > 0.015:
+		for st in streaks:
+			st["v"] = float(st["v"]) + delta * float(st["speed"]) * 0.42
+			if float(st["v"]) > 1.06:
+				st["v"] = -0.06
+				st["u"] = _rng.randf()
 	for s in stars:
 		s["v"] = float(s["v"]) + delta * speed * float(s["depth"]) * 0.00045
 		if float(s["v"]) > 1.02:
@@ -304,7 +327,21 @@ func _draw() -> void:
 	if menu and _terrain_target < 0.5:
 		_draw_planet_ring(Vector2(view_size.x * 0.88, view_size.y * 0.105), minf(view_size.x * 0.19, 108.0), 0.22)
 	_draw_terrain()
+	_draw_streaks()
 	_draw_weather()
+
+
+## v1.14.0：战斗背景星尘速度线——细长低 alpha 竖向滑流，给画面纵深与速度感。
+func _draw_streaks() -> void:
+	if _streak_k <= 0.02:
+		return
+	var vw := view_size.x
+	var vh := view_size.y
+	for st in streaks:
+		var p := Vector2(float(st["u"]) * vw, float(st["v"]) * vh)
+		var l := float(st["len"])
+		draw_line(p, p + Vector2(0.0, -l),
+			Color(0.78, 0.90, 1.0, float(st["alpha"]) * _streak_k), 1.0)
 
 
 ## 天空关卡的像素岛屿剪影（参考《像素飞机大战》的地面/岛屿层），底部两层视差。
