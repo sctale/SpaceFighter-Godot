@@ -98,6 +98,12 @@ var multiplier := 1
 var in_menu := true
 var settings_open := false
 var best_score := 0
+var runs := 0                # 生涯出击次数（[stats] runs，新手引导判定用）
+var tutorial_on := false     # 本局是否显示新手操作提示（前 TUTORIAL_RUNS 局）
+var tutorial_t := 0.0        # 本局游戏内计时（引导提示时间窗）
+var nova_ready_t := 0.0      # 星爆刚充满的提示脉冲剩余（纯视觉）
+var _nova_was_ready := false
+var nova_ready_shown := false  # 新手局首次就绪浮动提示已显示
 var sfx: Sfx
 var music: MusicPlayer
 var ui_font: Font
@@ -345,6 +351,26 @@ func _ready() -> void:
 			in_menu = false
 			_reset_game()
 			zone = 21
+		elif _shot_mode == "tutorial" or _shot_mode == "tutorial2":
+			# v1.13.0：新手引导提示条（tutorial=移动与开火，tutorial2=技能键）
+			in_menu = false
+			_reset_game()
+			tutorial_on = true
+			tutorial_t = 0.3 if _shot_mode == "tutorial" else 4.7
+		elif _shot_mode == "nova_ready":
+			# v1.13.0：星爆就绪脉冲与金按钮（直接置就绪态，避免首帧大 delta 冲掉计时）
+			in_menu = false
+			_reset_game()
+			nova = 100.0
+			_nova_was_ready = true
+			nova_ready_t = 0.86
+		elif _shot_mode == "lowhp":
+			# v1.13.0：仅剩 1 格船体且无护盾时的 HUD 警示脉冲
+			in_menu = false
+			_reset_game()
+			player_lives = 1
+			player_shields = 0
+			player_invuln = 99.0
 		_shot_taken = false
 
 
@@ -419,6 +445,7 @@ func _load_best() -> void:
 	if cfg.load("user://save.cfg") == OK:
 		best_score = int(cfg.get_value("score", "best", 0))
 		best_endless = int(cfg.get_value("score", "best_endless", 0))
+		runs = int(cfg.get_value("stats", "runs", 0))
 		opt_music = bool(cfg.get_value("opt", "music", true))
 		opt_sfx = bool(cfg.get_value("opt", "sfx", true))
 		opt_shake = bool(cfg.get_value("opt", "shake", true))
@@ -467,6 +494,32 @@ func _save_best() -> void:
 	cfg.set_value("score", "best", best_score)
 	cfg.set_value("score", "best_endless", best_endless)
 	cfg.save("user://save.cfg")
+
+
+## v1.13.0：出击计数（新手引导按局数启用）。合并写回，不动其它段。
+func _bump_runs() -> void:
+	runs += 1
+	var cfg := ConfigFile.new()
+	cfg.load("user://save.cfg")
+	cfg.set_value("stats", "runs", runs)
+	cfg.save("user://save.cfg")
+
+
+## 新手引导是否开启：新存档前 TUTORIAL_RUNS 局。
+static func tutorial_enabled_for(run_count: int) -> bool:
+	return run_count <= CFG.TUTORIAL_RUNS
+
+
+## 星爆充能跨过 100% 时返回 true（就绪音效/新手提示用）；释放或下降后复位。
+func _check_nova_ready() -> bool:
+	var ready := nova >= 100.0
+	if ready and not _nova_was_ready and overdrive <= 0.0:
+		_nova_was_ready = true
+		nova_ready_t = 0.9
+		return true
+	if not ready:
+		_nova_was_ready = false
+	return false
 
 
 ## 结算评星（参考《像素飞机大战》的三星评级）：
@@ -686,8 +739,30 @@ func _run_selftest() -> void:
 			print("SELFTEST_FAIL drone fire idx=%d kind=%s"
 			% [i, String(drones[i]["kind"])])
 
+	# 14) v1.13.0：星爆充能跨过 100% 触发一次就绪脉冲；释放归零后可再次触发
+	_reset_game()
+	nova = 100.0
+	if not _check_nova_ready() or nova_ready_t <= 0.0:
+		failures += 1
+		print("SELFTEST_FAIL nova ready ping")
+	if _check_nova_ready():
+		failures += 1
+		print("SELFTEST_FAIL nova ready repeat")
+	nova = 0.0
+	_check_nova_ready()
+	nova = 100.0
+	if not _check_nova_ready():
+		failures += 1
+		print("SELFTEST_FAIL nova ready rearm")
+
+	# 15) v1.13.0：新手引导只在前 TUTORIAL_RUNS 局开启
+	if not tutorial_enabled_for(1) or not tutorial_enabled_for(CFG.TUTORIAL_RUNS) \
+			or tutorial_enabled_for(CFG.TUTORIAL_RUNS + 1):
+		failures += 1
+		print("SELFTEST_FAIL tutorial runs")
+
 	if failures == 0:
-		print("SELFTEST_OK n=13")
+		print("SELFTEST_OK n=15")
 	else:
 		print("SELFTEST_FAIL n=%d" % failures)
 	get_tree().quit(0 if failures == 0 else 1)
@@ -726,6 +801,8 @@ func _process(delta: float) -> void:
 	if _shot_mode != "" and not _shot_taken:
 		_shot_t += delta
 		var wait := 3.6 if (_shot_mode == "play" or _shot_mode.begins_with("boss")) else 1.6
+		if _shot_mode == "nova_ready":
+			wait = 0.55
 		if _shot_mode == "bossdeploy":
 			wait = 0.15
 		elif _shot_mode == "hurt":
@@ -789,6 +866,9 @@ func _process(delta: float) -> void:
 	if upgrade_pending:
 		queue_redraw()
 		return
+	# v1.13.0：新手引导时间窗与星爆就绪脉冲（真实时间，暂停/升级时冻结）
+	tutorial_t += delta
+	nova_ready_t = maxf(0.0, nova_ready_t - delta)
 
 	if shake_t > 0.0:
 		shake_t = maxf(0.0, shake_t - delta)
@@ -806,6 +886,13 @@ func _process(delta: float) -> void:
 			slowmo_scale = 1.0
 	player_invuln = maxf(0.0, player_invuln - dt)
 	_update_skills(dt)
+	if _check_nova_ready():
+		sfx.play_ready()
+		if tutorial_on and not nova_ready_shown:
+			nova_ready_shown = true
+			if fx != null:
+				fx.float_text(player_pos + Vector2(0, -54), "星爆充满 · 点击右下释放",
+					Color.html("#FFC637"), 15)
 	_update_economy(dt)
 	_update_player(dt)
 	_update_player_fire(dt)
@@ -1893,6 +1980,8 @@ func weather_for_zone(z: int) -> String:
 
 func _start_run() -> void:
 	_reset_game()
+	_bump_runs()
+	tutorial_on = tutorial_enabled_for(runs)
 
 
 ## v1.9.0：第 10 区通关后继续无尽。保留分数/机体/升级，先三选一，
@@ -1942,6 +2031,11 @@ func _to_menu() -> void:
 func _reset_game() -> void:
 	in_menu = false
 	_reset_upgrades()
+	tutorial_on = false
+	tutorial_t = 0.0
+	nova_ready_t = 0.0
+	_nova_was_ready = false
+	nova_ready_shown = false
 	player_pos = Vector2(view_size.x * 0.5, view_size.y - CFG.RESPAWN_INSET - safe_bottom)
 	player_lives = int(upgrades["max_hull"])
 	player_invuln = CFG.INVULN_ON_SPAWN

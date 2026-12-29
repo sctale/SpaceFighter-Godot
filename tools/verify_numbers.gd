@@ -290,6 +290,8 @@ func _initialize() -> void:
 		CFG.enemy_bullet_speed(0, 1.0, 10) * 1.2)
 	_eq(failures, "beh.shield.radius", CFG.SHIELD_ORBIT_RADIUS, 44.0)
 	_eq(failures, "beh.shield.speed", CFG.SHIELD_ORBIT_SPEED, 1.6)
+	# ---- v1.13.0：新手引导局数 ----
+	_eq(failures, "beh.tutorial.runs", CFG.TUTORIAL_RUNS, 3)
 
 	if failures.is_empty():
 		print("VERIFY_OK checks=%d" % checks)

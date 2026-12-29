@@ -13,6 +13,7 @@ var _boom: AudioStreamWAV
 var _pick: AudioStreamWAV
 var _nova: AudioStreamWAV
 var _click: AudioStreamWAV
+var _chime: AudioStreamWAV
 
 
 func _ready() -> void:
@@ -28,6 +29,8 @@ func _ready() -> void:
 	_nova = _sweep(180.0, 900.0, 0.45, 0.6)
 	# UI 按钮轻点音：短促高频、低音量，与射击/拾取明显区分
 	_click = _tone(1500.0, 0.035, 0.22, 70.0)
+	# v1.13.0 星爆就绪提示：双音上行（880→1320Hz），短促不刺耳
+	_chime = _sweep(880.0, 1320.0, 0.18, 0.30)
 
 
 func _play(stream: AudioStream) -> void:
@@ -62,6 +65,10 @@ func play_nova() -> void:
 
 func play_click() -> void:
 	_play(_click)
+
+
+func play_ready() -> void:
+	_play(_chime)
 
 
 # ---- 波形生成 ----

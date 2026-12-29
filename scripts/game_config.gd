@@ -564,6 +564,8 @@ static func weather_for_zone(zone: int) -> String:
 const STAR2_KILLS := 120
 const STAR2_GRAZE := 40
 const STAR3_SCORE := 20000
+## v1.13.0 新手引导：新存档前 N 局在战斗画面底部显示操作提示条。
+const TUTORIAL_RUNS := 3
 
 static func run_stars(lives: int, max_hull: int, kills: int, graze: int, score: int) -> int:
 	var star := 1

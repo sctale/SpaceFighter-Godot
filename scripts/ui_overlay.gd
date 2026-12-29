@@ -132,6 +132,7 @@ func _draw() -> void:
 		_draw_results(vw, vh, st, sb, flash)
 	else:
 		_draw_banners(vw, vh, st)
+		_draw_tutorial(vw, vh, sb)
 	_draw_fade(vw, vh)
 
 
@@ -389,6 +390,32 @@ func _draw_results(vw: float, vh: float, st: float, sb: float, flash: String) ->
 		skin.button(self, over_buttons["menu"], "返回主菜单", skin.PAPER, flash == "menu", 20, skin.INK)
 		skin.text_center(self, vw * 0.5, card.end.y - 16.0,
 			"点按按钮继续" if bool(main.is_mobile) else "R / Enter 快速重开", 11, skin.INK_SOFT, 0)
+
+
+func _draw_tutorial(vw: float, vh: float, sb: float) -> void:
+	# v1.13.0：新手前 TUTORIAL_RUNS 局，开局 9 秒内分两段提示操作（不挡战斗、可淡出）
+	if not bool(main.tutorial_on) or bool(main.paused) or bool(main.game_over) or bool(main.upgrade_pending):
+		return
+	var tt: float = float(main.tutorial_t)
+	var text := ""
+	var a := 0.0
+	if tt >= 0.5 and tt <= 4.5:
+		text = "拖动屏幕移动 · 自动开火" if bool(main.is_mobile) \
+			else "WASD / 方向键或鼠标拖动移动 · 自动开火"
+		a = clampf(minf((tt - 0.5) / 0.35, (4.5 - tt) / 0.35), 0.0, 1.0)
+	elif tt >= 4.9 and tt <= 8.9:
+		text = "右下角：冲刺闪避 · 星爆 100% 释放 · 换线切换武器" if bool(main.is_mobile) \
+			else "空格 冲刺 · X 星爆 · Tab 换线 · P 暂停"
+		a = clampf(minf((tt - 4.9) / 0.35, (8.9 - tt) / 0.35), 0.0, 1.0)
+	if text == "" or a <= 0.01:
+		return
+	var w := skin.font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 44.0
+	var y := vh - sb - 148.0
+	var r := Rect2(vw * 0.5 - w * 0.5, y - 22.0, w, 36.0)
+	skin.panel(self, r, Color(skin.BG_PANEL.r, skin.BG_PANEL.g, skin.BG_PANEL.b, 0.88 * a), 12.0,
+		Color(skin.CYAN.r, skin.CYAN.g, skin.CYAN.b, 0.75 * a), 2.0, false)
+	skin.text_center(self, vw * 0.5, y + 2.0, text, 13,
+		Color(skin.INK.r, skin.INK.g, skin.INK.b, a), 0)
 
 
 func _draw_banners(vw: float, vh: float, st: float) -> void:

@@ -38,15 +38,21 @@ static func draw(ci: CanvasItem, skin: UISkin, main: Node, vw: float, vh: float,
 			(chip.size.x - 20.0) * k, 2.5), skin.BG_PRIMARY)
 
 	# 船体板
-	skin.panel(ci, hull_r, Color(skin.BG_PANEL.r, skin.BG_PANEL.g, skin.BG_PANEL.b, 0.93), 18.0, skin.BORDER, 3.0, true)
-	skin.text(ci, hull_r.position + Vector2(14, 21), "船 体", skin.TEXT_SM, skin.INK_SOFT)
 	var lives := int(main.player_lives)
+	var shields := int(main.player_shields)
+	# v1.13.0：仅剩 1 格船体且无护盾时，边框与标题红色脉动警示
+	var low_hp := lives <= 1 and shields == 0 and not bool(main.game_over)
+	var hull_border: Color = skin.BORDER
+	if low_hp:
+		hull_border = skin.BORDER.lerp(skin.RED, 0.55 + 0.45 * sin(t * 6.0))
+	skin.panel(ci, hull_r, Color(skin.BG_PANEL.r, skin.BG_PANEL.g, skin.BG_PANEL.b, 0.93), 18.0, hull_border, 3.0, true)
+	skin.text(ci, hull_r.position + Vector2(14, 21), "船 体", skin.TEXT_SM,
+		skin.PINK_DEEP if low_hp else skin.INK_SOFT)
 	var max_h := mini(CFG.UPGRADE_MAX_HULL, maxi(3, int(main.upgrades.get("max_hull", 3))))
 	for i in range(max_h):
 		var on := i < lives
 		skin.icon_ship(ci, hull_r.position + Vector2(24 + i * 20.0, 42.0), 9.0,
 			skin.PINK_DEEP if on else Color(skin.TEXT_SECONDARY.r, skin.TEXT_SECONDARY.g, skin.TEXT_SECONDARY.b, 0.25))
-	var shields := int(main.player_shields)
 	for i in range(3):
 		var on := i < shields
 		skin.icon_shield(ci, hull_r.position + Vector2(106 + i * 17.0, 42.0), 7.0,
@@ -155,7 +161,7 @@ static func draw(ci: CanvasItem, skin: UISkin, main: Node, vw: float, vh: float,
 	var nova_ready := float(main.nova) >= 100.0
 	action_button(ci, skin, nova_c, nova_r, skin.GOLD if nova_ready else Color("#4A2A2E"),
 		"burst", "星爆", "%d%%" % int(float(main.nova)), float(main.nova) / 100.0,
-		skin.GOLD_DEEP, pressed == "nova", nova_ready)
+		skin.GOLD_DEEP, pressed == "nova", nova_ready, t, float(main.nova_ready_t) / 0.9)
 	action_button(ci, skin, dash_c, dash_r, skin.CYAN, "chevron", "冲刺",
 		"%.1f" % float(main.dash_cd) if float(main.dash_cd) > 0.0 else "",
 		1.0 - clampf(float(main.dash_cd) / CFG.DASH_COOLDOWN, 0.0, 1.0),
@@ -196,10 +202,13 @@ static func draw_weapon_icon(ci: CanvasItem, c: Vector2, id: String, tint: Color
 
 static func action_button(ci: CanvasItem, skin: UISkin, c: Vector2, r: float, fill: Color,
 		icon: String, label: String, badge: String, ring: float, ring_col: Color,
-		pressed: bool, ready: bool) -> void:
+		pressed: bool, ready: bool, t := 0.0, pulse := 0.0) -> void:
 	var cc := c + Vector2(0, 2.0 if pressed else 0.0)
+	var pk := clampf(pulse, 0.0, 1.0)
 	if ready:
-		skin.glow(ci, cc, r + 14.0, ring_col, 5, 0.24)
+		# v1.13.0：就绪常亮带呼吸；刚充满瞬间（pulse）外扩增亮
+		skin.glow(ci, cc, r + 14.0 + pk * 10.0, ring_col, 5,
+			0.24 + 0.06 * sin(t * 4.0) + 0.22 * pk)
 	ci.draw_circle(cc, r + 5.0, skin.BG_PANEL)
 	ci.draw_circle(cc, r + 2.0, skin.BORDER)
 	ci.draw_circle(cc, r - 1.0, fill)
