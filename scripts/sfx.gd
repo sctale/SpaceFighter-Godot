@@ -14,10 +14,11 @@ var _pick: AudioStreamWAV
 var _nova: AudioStreamWAV
 var _click: AudioStreamWAV
 var _chime: AudioStreamWAV
+var _pop: AudioStreamWAV
 
 
 func _ready() -> void:
-	for i in range(8):
+	for i in range(10):
 		var p := AudioStreamPlayer.new()
 		p.volume_db = -8.0
 		add_child(p)
@@ -31,14 +32,17 @@ func _ready() -> void:
 	_click = _tone(1500.0, 0.035, 0.22, 70.0)
 	# v1.13.0 星爆就绪提示：双音上行（880→1320Hz），短促不刺耳
 	_chime = _sweep(880.0, 1320.0, 0.18, 0.30)
+	# v1.15.0 普通击杀轻音：短促下扫，连击由 pitch_scale 抬亮
+	_pop = _sweep(680.0, 430.0, 0.07, 0.26)
 
 
-func _play(stream: AudioStream) -> void:
+func _play(stream: AudioStream, pitch := 1.0) -> void:
 	if not enabled:
 		return
 	for p in _players:
 		if not p.playing:
 			p.stream = stream
+			p.pitch_scale = pitch
 			p.play()
 			return
 
@@ -69,6 +73,10 @@ func play_click() -> void:
 
 func play_ready() -> void:
 	_play(_chime)
+
+
+func play_pop(pitch := 1.0) -> void:
+	_play(_pop, clampf(pitch, 0.6, 2.0))
 
 
 # ---- 波形生成 ----

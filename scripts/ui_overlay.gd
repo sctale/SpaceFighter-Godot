@@ -349,6 +349,14 @@ func _draw_results(vw: float, vh: float, st: float, sb: float, flash: String) ->
 		skin.GOLD_DEEP if won else skin.PINK_DEEP, 38.0, 0)
 	skin.text_center(self, vw * 0.5, card.position.y + 74.0,
 		"裂隙尽头 · 你带着信号回来了" if won else "信号消失在裂隙深处", 11, skin.INK_SOFT, 0)
+	# v1.15.0：本局首次击破的 Boss 徽章（星图图鉴）
+	if int(main.stat_new_boss) >= 0 and int(main.stat_new_boss) < Boss.NAMES.size():
+		var bi := int(main.stat_new_boss)
+		var bn := "首次击破 · %s %s" % [String(Boss.TITLES[bi]), String(Boss.NAMES[bi])]
+		var bw := skin.font.get_string_size(bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 28.0
+		var br := Rect2(vw * 0.5 - bw * 0.5, card.position.y + 86.0, bw, 24.0)
+		skin.panel(self, br, skin.GOLD, 9.0, skin.BORDER, 2.0, false)
+		skin.text_center(self, vw * 0.5, br.position.y + 17.0, bn, 12, skin.BG_PRIMARY, 0)
 	# 三星评级（参考《像素飞机大战》）：1=活下来；2=击杀/擦弹达标；3=满船体且分数达标
 	# v1.14.0：星级逐颗弹入（0.35s 起每颗间隔 0.16s）
 	var star_y := card.position.y + 150.0

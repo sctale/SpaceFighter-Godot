@@ -113,6 +113,7 @@ func kill_enemy(index: int, diff: Dictionary) -> void:
 	m._gain_nova(CFG.NOVA_ON_ELITE_KILL if e.elite else CFG.NOVA_ON_KILL)
 	m._add_combo()
 	m.total_kills += 1
+	m.stat_kills += 1
 	m.waves.zone_kills += 1
 	# 超频击杀延长（Unity：0.11/0.26，封顶 OverdriveMax）
 	if m.overdrive > 0.0:
@@ -134,6 +135,9 @@ func kill_enemy(index: int, diff: Dictionary) -> void:
 	if e.elite:
 		m.sfx.play_boom()
 		m._feel_freeze(CFG.FREEZE_KILL)
+	else:
+		# v1.15.0：普通击杀轻音，连击越高音高越亮（封顶 +0.5 半音比）
+		m.sfx.play_pop(1.0 + minf(0.5, float(m.combo) * 0.012))
 	if m.fx != null:
 		var col: Color = m._html_color(String(e.def.get("color", "#ff6f91")))
 		m.fx.explode(at, col, e.size, e.elite)
@@ -198,6 +202,7 @@ func player_hit() -> void:
 		m.upgrade_pending = false
 		m.upgrade_options.clear()
 		m._save_best()
+		m._record_run()
 		m.sfx.play_boom()
 
 

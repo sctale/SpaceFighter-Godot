@@ -106,6 +106,11 @@ var _nova_was_ready := false
 var nova_ready_shown := false  # 新手局首次就绪浮动提示已显示
 var phase_banner_t := 0.0      # v1.14.0 Boss 阶段切换横幅剩余（纯视觉）
 var phase_banner_text := ""
+# v1.15.0 生涯统计（[stats] 段，与其它段合并读写）
+var stat_kills := 0            # 累计击坠
+var stat_best_zone := 0        # 最远星区（含无尽）
+var stat_boss_mask := 0        # 已击破 Boss 位图（10 位）
+var stat_new_boss := -1        # 本局最近一次首次击破的 Boss 索引（结算徽章）
 var sfx: Sfx
 var music: MusicPlayer
 var ui_font: Font
@@ -272,7 +277,14 @@ func _ready() -> void:
 			rift = 48
 			total_kills = 260
 			stars = 3
+			stat_new_boss = 9
 			_save_best()
+		elif _shot_mode == "menu_stats":
+			# v1.15.0：主菜单生涯统计行（出击 / 最远星区 / Boss 图鉴）
+			in_menu = true
+			runs = 12
+			stat_best_zone = 7
+			stat_boss_mask = 0x1F3
 		elif _shot_mode == "demo":
 			_demo_no_fire = true
 			in_menu = false
@@ -457,6 +469,9 @@ func _load_best() -> void:
 		best_score = int(cfg.get_value("score", "best", 0))
 		best_endless = int(cfg.get_value("score", "best_endless", 0))
 		runs = int(cfg.get_value("stats", "runs", 0))
+		stat_kills = int(cfg.get_value("stats", "kills", 0))
+		stat_best_zone = int(cfg.get_value("stats", "best_zone", 0))
+		stat_boss_mask = int(cfg.get_value("stats", "boss_mask", 0))
 		opt_music = bool(cfg.get_value("opt", "music", true))
 		opt_sfx = bool(cfg.get_value("opt", "sfx", true))
 		opt_shake = bool(cfg.get_value("opt", "shake", true))
@@ -510,10 +525,56 @@ func _save_best() -> void:
 ## v1.13.0：出击计数（新手引导按局数启用）。合并写回，不动其它段。
 func _bump_runs() -> void:
 	runs += 1
+	_save_stats()
+
+
+## v1.15.0：生涯统计合并写回（[stats] 段；不覆盖 [score] / [opt]）。
+func _save_stats() -> void:
 	var cfg := ConfigFile.new()
 	cfg.load("user://save.cfg")
 	cfg.set_value("stats", "runs", runs)
+	cfg.set_value("stats", "kills", stat_kills)
+	cfg.set_value("stats", "best_zone", stat_best_zone)
+	cfg.set_value("stats", "boss_mask", stat_boss_mask)
 	cfg.save("user://save.cfg")
+
+
+## v1.15.0：Boss 首杀记录（只改内存，写盘由调用方决定）。
+## 首次击破返回 true 并把索引记到 stat_new_boss；重复击破返回 false 并清空徽章。
+func _mark_boss_defeated(idx: int) -> bool:
+	if idx < 0 or idx >= CFG.BOSS_COUNT:
+		stat_new_boss = -1
+		return false
+	var bit := 1 << idx
+	if (stat_boss_mask & bit) != 0:
+		stat_new_boss = -1
+		return false
+	stat_boss_mask |= bit
+	stat_new_boss = idx
+	return true
+
+
+## v1.15.0：进入更深星区时推进最远纪录并即时落盘。
+func _note_zone_progress() -> void:
+	if int(zone) > stat_best_zone:
+		stat_best_zone = int(zone)
+		_save_stats()
+
+
+## 本局结束时调用：更新最远星区并保存生涯统计。
+func _record_run() -> void:
+	if int(zone) > stat_best_zone:
+		stat_best_zone = int(zone)
+	_save_stats()
+
+
+## 已击破 Boss 数量（主菜单"Boss 图鉴 X/10"）。
+func boss_archive_count() -> int:
+	var n := 0
+	for i in range(CFG.BOSS_COUNT):
+		if (stat_boss_mask & (1 << i)) != 0:
+			n += 1
+	return n
 
 
 ## 新手引导是否开启：新存档前 TUTORIAL_RUNS 局。
@@ -784,8 +845,26 @@ func _run_selftest() -> void:
 		failures += 1
 		print("SELFTEST_FAIL phase banner III")
 
+	# 17) v1.15.0：Boss 首杀记录（位图去重 + 首次/重复语义 + 图鉴计数）
+	var keep_mask := stat_boss_mask
+	var keep_new := stat_new_boss
+	stat_boss_mask = 0
+	stat_new_boss = -1
+	if not _mark_boss_defeated(2) or stat_new_boss != 2 or (stat_boss_mask & 4) == 0:
+		failures += 1
+		print("SELFTEST_FAIL boss first kill")
+	if _mark_boss_defeated(2) or stat_new_boss != -1:
+		failures += 1
+		print("SELFTEST_FAIL boss repeat kill")
+	_mark_boss_defeated(9)
+	if stat_boss_mask != (4 | 512) or boss_archive_count() != 2:
+		failures += 1
+		print("SELFTEST_FAIL boss mask bits")
+	stat_boss_mask = keep_mask
+	stat_new_boss = keep_new
+
 	if failures == 0:
-		print("SELFTEST_OK n=16")
+		print("SELFTEST_OK n=17")
 	else:
 		print("SELFTEST_FAIL n=%d" % failures)
 	get_tree().quit(0 if failures == 0 else 1)
@@ -1297,6 +1376,9 @@ func _update_boss(delta: float) -> void:
 		if dx * dx + dy * dy <= 1.0:
 			collisions.player_hit()
 	if boss.dying and boss.die_t > 1.2:
+		# v1.15.0：Boss 首杀记录（星图图鉴；首次击破在结算页显示徽章）
+		if _mark_boss_defeated(int(boss.index)):
+			_save_stats()
 		score += int(roundf(3000.0 * float(CFG.DIFFICULTY[difficulty]["scoreMul"]) * multiplier))
 		# 过关结算：基础 + 星区 + 无伤奖励（对齐 web Clear* 常量）
 		var diff: Dictionary = CFG.DIFFICULTY[difficulty]
@@ -1326,6 +1408,7 @@ func _update_boss(delta: float) -> void:
 			game_over_time = 0.0
 			stars = run_stars()
 			_save_best()
+			_record_run()
 			sfx.play_nova()
 		else:
 			# Unity OnBossDefeated：铺通关必掉箱 + 4.4s 幕间，幕间结束才开三选一
@@ -2030,6 +2113,7 @@ func _continue_endless() -> void:
 
 func _to_menu() -> void:
 	_save_best()
+	_record_run()
 	_reset_upgrades()
 	in_menu = true
 	settings_open = false
@@ -2067,6 +2151,7 @@ func _reset_game() -> void:
 	_nova_was_ready = false
 	nova_ready_shown = false
 	phase_banner_t = 0.0
+	stat_new_boss = -1
 	player_pos = Vector2(view_size.x * 0.5, view_size.y - CFG.RESPAWN_INSET - safe_bottom)
 	player_lives = int(upgrades["max_hull"])
 	player_invuln = CFG.INVULN_ON_SPAWN

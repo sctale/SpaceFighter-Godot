@@ -4,6 +4,8 @@ extends RefCounted
 ## 主菜单：暗色科幻标题贴纸 + 大尺寸 Hero 机体 + 三档难度胶囊 + 大号出发按钮。
 ## 布局全部按视口比例计算，长屏/平板会自动拉开间距。颜色走 UISkin Token。
 
+const CFG := preload("res://scripts/game_config.gd")
+
 const ZONE_NAMES := ["裂隙入口", "星云回廊", "静默空域", "熔星带", "镜面深空",
 	"花火云", "冰晶环", "赤色风暴", "翡翠墓园", "终焉之门"]
 
@@ -67,6 +69,11 @@ static func draw(ci: CanvasItem, skin: UISkin, main: Node, vw: float, vh: float,
 	if String(main.mode) == "endless":
 		skin.text(ci, best_rect.position + Vector2(48, 48),
 			"无尽最远 %02d 区" % int(main.best_endless), 9, skin.INK_SOFT)
+	else:
+		# v1.15.0：生涯统计一行（出击次数 / 最远星区 / Boss 图鉴）
+		skin.text(ci, best_rect.position + Vector2(48, 48),
+			"出击 %d · 最远 %02d · 图鉴 %d/%d" % [int(main.runs), int(main.stat_best_zone),
+			int(main.boss_archive_count()), CFG.BOSS_COUNT], 9, skin.INK_SOFT)
 	skin.text_right(ci, best_rect.end.x - 18.0, best_rect.position.y + 37.0,
 		"%d" % int(main.best_score), 24, skin.INK)
 
