@@ -40,6 +40,9 @@ var score_value := 0
 var drop_chance := 0.0
 var glow_color := Color.WHITE   # 热路径缓存，避免每次开火重新解析十六进制色
 var volatile_fuse := -1.0 # 挥发机被击落后倒计时分裂
+# D1：绘制热路径缓存纹理键，避免每帧拼接 "enemy_"+kind 字符串
+var art_main := ""
+var art_mask := ""
 
 # 回调：func(pos:Vector2, vel:Vector2, color:Color, radius:float, kind:String, life:float)
 var spawn_bullet: Callable
@@ -52,6 +55,8 @@ var player_pos_fn: Callable
 func setup(p_kind: String, p_def: Dictionary, p_pos: Vector2, p_zone: int,
 		p_tier: int, p_elite: bool, p_affix: String, p_hp_frac := 1.0) -> void:
 	kind = p_kind
+	art_main = "enemy_" + p_kind
+	art_mask = art_main + "_mask"
 	def = p_def
 	pos = p_pos
 	anchor_x = p_pos.x
@@ -110,7 +115,7 @@ func setup(p_kind: String, p_def: Dictionary, p_pos: Vector2, p_zone: int,
 	fire_timer = randf_range(float(cd[0]), float(cd[1])) * fire_mul
 
 
-func next_interval(diff: Dictionary) -> float:
+func next_interval(_diff: Dictionary) -> float:
 	var cd: Array = def.get("fireCd", [1.6, 2.2])
 	var base := randf_range(float(cd[0]), float(cd[1]))
 	base *= (1.0 - tier * CFG.ENEMY_FIRE_PER_TIER)
@@ -243,10 +248,11 @@ func _do_fire(diff: Dictionary) -> void:
 	var aim := (target - pos).angle()
 	var tint := glow_color
 
-	# 内部 helpers：按角度/速度生成一颗敌弹
-	var add := func(deg: float, speed: float, bkind: String, r: float) -> void:
-		var a := deg
-		spawn_bullet.call(from, Vector2(cos(a), sin(a)) * speed, _bullet_tint(bkind, tint), r, bkind, 9.0)
+	# 内部 helpers：按角度/速度生成一颗敌弹（life/extra 可选，默认 9s 无额外参数）
+	var add := func(a: float, speed: float, bkind: String, r: float,
+			life := 9.0, extra := {}) -> void:
+		spawn_bullet.call(from, Vector2(cos(a), sin(a)) * speed,
+			_bullet_tint(bkind, tint), r, bkind, life, extra)
 	var fan := func(n: int, spread_deg: float, speed: float, bkind: String, r: float) -> void:
 		for i in range(n):
 			add.call(aim + (i - (n - 1) * 0.5) * deg_to_rad(spread_deg), speed, bkind, r)
@@ -268,8 +274,9 @@ func _do_fire(diff: Dictionary) -> void:
 			add.call(aim + deg_to_rad(18.3), sp * 0.8, "orb", 6.0)
 		"heavy":
 			if elite:
-				add.call(aim - deg_to_rad(12.6), sp * 0.42, "plasma", 13.0)
-				add.call(aim + deg_to_rad(12.6), sp * 0.42, "plasma", 13.0)
+				# 对齐原版 entities.js:1419：{ life: 3.2, split: 6 }
+				add.call(aim - deg_to_rad(12.6), sp * 0.42, "plasma", 13.0, 3.2, {"split": 6})
+				add.call(aim + deg_to_rad(12.6), sp * 0.42, "plasma", 13.0, 3.2, {"split": 6})
 			fan.call(3, 14.9, sp * 0.55, "heavy", 10.0)
 		"needle":
 			fan.call(5 if elite else 3, 4.3, 330.0, "needle", 5.0)

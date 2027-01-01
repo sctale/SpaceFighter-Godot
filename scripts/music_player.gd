@@ -12,6 +12,9 @@ var _zone := 0
 var _fading := false
 var _cache: Dictionary = {}
 var enabled := true
+# 自检静默模式：只跟踪星区状态、不创建播放实例（headless 音频驱动不回收 playback，
+# 会触发退出时资源泄漏警告；正式游戏始终为 false）。
+var silent := false
 
 
 func _ready() -> void:
@@ -26,7 +29,10 @@ func play_zone(z: int) -> void:
 		stop()
 		return
 	z = clampi(z, 1, ZONE_COUNT)
-	if z == _zone and _player.playing:
+	if z == _zone and (_player.playing or silent):
+		return
+	if silent:
+		_zone = z
 		return
 	var stream := _load_zone(z)
 	if stream == null:
@@ -51,7 +57,7 @@ func set_paused(p: bool) -> void:
 
 
 func is_playing() -> bool:
-	return _player.playing
+	return _player.playing or (silent and _zone > 0)
 
 
 func current_zone() -> int:

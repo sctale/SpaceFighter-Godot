@@ -20,12 +20,12 @@ static func draw(ci: CanvasItem, skin: UISkin, main: Node, vw: float, vh: float,
 	skin.text_center(ci, vw * 0.5, card.position.y + 92.0,
 		"巡航偏好 · 切换后立即保存", skin.TEXT_SM, skin.INK_SOFT, 0)
 
-	# 4 个开关：音乐 / 音效 / 震屏 / 震动
+	# 4 个开关：音乐 / 音效 / 震屏 / 震动（C4：图标改 UISkin 矢量绘制，不用 emoji/符号字形）
 	var toggles := [
-		["opt_music", "音乐", "背景音乐", bool(main.opt_music), "♪"],
-		["opt_sfx", "音效", "战斗与按钮音效", bool(main.opt_sfx), "♫"],
-		["opt_shake", "震屏", "受击与爆炸震屏", bool(main.opt_shake), "≋"],
-		["opt_vibration", "震动", "受击与爆炸震动", bool(main.opt_vibration), "✦"],
+		["opt_music", "音乐", "背景音乐", bool(main.opt_music), "music"],
+		["opt_sfx", "音效", "战斗与按钮音效", bool(main.opt_sfx), "sound"],
+		["opt_shake", "震屏", "受击与爆炸震屏", bool(main.opt_shake), "shake"],
+		["opt_vibration", "震动", "受击与爆炸震动", bool(main.opt_vibration), "vibrate"],
 	]
 	var ry := card.position.y + 116.0
 	var row_h := 56.0
@@ -38,9 +38,18 @@ static func draw(ci: CanvasItem, skin: UISkin, main: Node, vw: float, vh: float,
 		if pr:
 			rr.position.y += 2.0
 		skin.panel(ci, rr, skin.CREAM, 14.0, skin.BORDER, 2.0, not pr)
-		# 图标
-		skin.text_center(ci, rr.position.x + 26.0, rr.position.y + rr.size.y * 0.68,
-			String(toggles[i][4]), 20, skin.PINK if on else skin.INK_SOFT, 0)
+		# 图标（矢量）
+		var icon_col: Color = skin.PINK if on else skin.INK_SOFT
+		var icon_c := rr.position + Vector2(26.0, 26.0)
+		match String(toggles[i][4]):
+			"music":
+				skin.icon_music(ci, icon_c, 11.0, icon_col)
+			"sound":
+				skin.icon_sound(ci, icon_c, 11.0, icon_col)
+			"shake":
+				skin.icon_shake(ci, icon_c, 11.0, icon_col)
+			_:
+				skin.icon_vibrate(ci, icon_c, 11.0, icon_col)
 		skin.text(ci, rr.position + Vector2(52, 22), String(toggles[i][1]), skin.TEXT_LG, skin.INK)
 		skin.text(ci, rr.position + Vector2(52, 40), String(toggles[i][2]), skin.TEXT_XS,
 			Color(skin.INK_SOFT.r, skin.INK_SOFT.g, skin.INK_SOFT.b, 0.8))
@@ -49,23 +58,16 @@ static func draw(ci: CanvasItem, skin: UISkin, main: Node, vw: float, vh: float,
 		skin.text_center(ci, pill.get_center().x, pill.position.y + 22.0,
 			"开" if on else "关", skin.TEXT_MD, skin.BG_PRIMARY if on else skin.INK_SOFT, 0)
 
-	# 语言切换
+	# 语言切换（C5：v1.11.0 引入后仅切标签不切文案 → 置灰为“即将支持”占位，不注册点击热区）
 	var lang_y := ry + 4 * row_h + 4.0
-	var lang_r := Rect2(card.position.x + 24.0, lang_y, w - 48.0, 50.0)
-	rects["opt_language"] = lang_r
-	var lang_pr := pressed == "opt_language"
-	var lang_rr := lang_r
-	if lang_pr:
-		lang_rr.position.y += 2.0
-	skin.panel(ci, lang_rr, skin.CREAM, 14.0, skin.BORDER, 2.0, not lang_pr)
-	skin.text_center(ci, lang_rr.position.x + 26.0, lang_rr.position.y + lang_rr.size.y * 0.68,
-		"🌐", 20, skin.PINK, 0)
-	skin.text(ci, lang_rr.position + Vector2(52, 22), "语言", skin.TEXT_LG, skin.INK)
+	var lang_rr := Rect2(card.position.x + 24.0, lang_y, w - 48.0, 50.0)
+	skin.panel(ci, lang_rr, skin.CREAM, 14.0, skin.BORDER_SOFT, 2.0, false)
+	skin.icon_globe(ci, lang_rr.position + Vector2(26.0, 26.0), 11.0, skin.INK_SOFT)
+	skin.text(ci, lang_rr.position + Vector2(52, 22), "语言", skin.TEXT_LG, skin.INK_SOFT)
 	skin.text(ci, lang_rr.position + Vector2(52, 40), "Language", skin.TEXT_XS,
-		Color(skin.INK_SOFT.r, skin.INK_SOFT.g, skin.INK_SOFT.b, 0.8))
-	var lang_val := "中文" if String(main.opt_language) == "zh" else "English"
+		Color(skin.INK_SOFT.r, skin.INK_SOFT.g, skin.INK_SOFT.b, 0.6))
 	skin.text_right(ci, lang_rr.end.x - 18.0, lang_rr.position.y + 32.0,
-		lang_val, skin.TEXT_MD, skin.CYAN)
+		"中文 · 即将支持", skin.TEXT_SM, skin.INK_SOFT)
 
 	# 灵敏度三档
 	var sens_y := lang_y + 58.0
@@ -76,8 +78,7 @@ static func draw(ci: CanvasItem, skin: UISkin, main: Node, vw: float, vh: float,
 	if sens_pr:
 		sens_rr.position.y += 2.0
 	skin.panel(ci, sens_rr, skin.CREAM, 14.0, skin.BORDER, 2.0, not sens_pr)
-	skin.text_center(ci, sens_rr.position.x + 26.0, sens_rr.position.y + sens_rr.size.y * 0.68,
-		"⚡", 20, skin.PINK, 0)
+	skin.icon_bolt(ci, sens_rr.position + Vector2(26.0, 26.0), 11.0, skin.PINK)
 	skin.text(ci, sens_rr.position + Vector2(52, 22), "灵敏度", skin.TEXT_LG, skin.INK)
 	skin.text(ci, sens_rr.position + Vector2(52, 40), "Sensitivity", skin.TEXT_XS,
 		Color(skin.INK_SOFT.r, skin.INK_SOFT.g, skin.INK_SOFT.b, 0.8))

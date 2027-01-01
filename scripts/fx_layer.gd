@@ -22,17 +22,25 @@ func _ready() -> void:
 	material = mat
 
 
-## 粒子数量上限：星爆/连爆叠在一起时丢弃最旧的，避免单帧绘制量失控。
+## 粒子数量上限：星爆/连爆叠在一起时覆写旧粒子（O(1) 游标），避免 pop_front 的 O(n) 搬移。
+var _part_cursor := 0
+var _text_cursor := 0
+
+
 func _push(p: Dictionary) -> void:
-	if parts.size() >= MAX_PARTS:
-		parts.pop_front()
-	parts.append(p)
+	if parts.size() < MAX_PARTS:
+		parts.append(p)
+		return
+	parts[_part_cursor % MAX_PARTS] = p
+	_part_cursor = (_part_cursor + 1) % MAX_PARTS
 
 
 func _push_text(tx: Dictionary) -> void:
-	if texts.size() >= MAX_TEXTS:
-		texts.pop_front()
-	texts.append(tx)
+	if texts.size() < MAX_TEXTS:
+		texts.append(tx)
+		return
+	texts[_text_cursor % MAX_TEXTS] = tx
+	_text_cursor = (_text_cursor + 1) % MAX_TEXTS
 
 
 func _process(delta: float) -> void:

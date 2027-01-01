@@ -62,6 +62,10 @@ var _dim_target := 0.9
 var _terrain_k := 0.0
 var _terrain_target := 0.0
 var _rng := RandomNumberGenerator.new()
+# D2：按需上传 uniform（调色板过渡/云量变化/菜单压暗）时才写 shader 参数
+var _uploaded_colors := {}
+var _uploaded_cloud := -1.0
+var _uploaded_dim := -1.0
 
 
 func _ready() -> void:
@@ -206,7 +210,10 @@ func _process(delta: float) -> void:
 	_dim = lerpf(_dim, dim_target, 1.0 - exp(-2.4 * delta))
 	if sky != null:
 		sky.modulate = Color(_dim, _dim, _dim, 1.0)
-		sky_mat.set_shader_parameter("game_dim", clampf((1.0 - _dim) / 0.26, 0.0, 1.0))
+		var gdim := clampf((1.0 - _dim) / 0.26, 0.0, 1.0)
+		if absf(gdim - _uploaded_dim) > 0.002:
+			_uploaded_dim = gdim
+			sky_mat.set_shader_parameter("game_dim", gdim)
 	if grad_rect != null:
 		grad_rect.modulate = Color(_dim, _dim, _dim, 1.0)
 	# 天空主题不显示星球/卫星（参考作为云海+岛屿构图）
@@ -282,19 +289,36 @@ func _apply_palette(idx: int, instant := false) -> void:
 		_cloud = _cloud_target
 		_stars_k = _stars_target
 		_terrain_k = _terrain_target
-	_upload_colors()
+	_upload_colors(instant)
 
 
-func _upload_colors() -> void:
+func _upload_colors(force := false) -> void:
 	if sky_mat == null or _colors.is_empty():
 		return
+	# 滚动偏移每帧都要更新（星空纵向流动）
+	sky_mat.set_shader_parameter("scroll", _scroll)
+	var changed := force or _uploaded_colors.is_empty()
+	if not changed:
+		for k in ["top", "mid", "bottom", "neb_a", "neb_b", "glow"]:
+			var c: Color = _colors[k]
+			var u: Color = _uploaded_colors.get(k, Color(-1, -1, -1, -1))
+			if absf(c.r - u.r) > 0.003 or absf(c.g - u.g) > 0.003 \
+					or absf(c.b - u.b) > 0.003 or absf(c.a - u.a) > 0.003:
+				changed = true
+				break
+		if not changed and absf(_cloud - _uploaded_cloud) > 0.002:
+			changed = true
+	if not changed:
+		return
+	for k in ["top", "mid", "bottom", "neb_a", "neb_b", "glow"]:
+		_uploaded_colors[k] = Color(_colors[k])
+	_uploaded_cloud = _cloud
 	sky_mat.set_shader_parameter("top_color", _colors["top"])
 	sky_mat.set_shader_parameter("mid_color", _colors["mid"])
 	sky_mat.set_shader_parameter("bottom_color", _colors["bottom"])
 	sky_mat.set_shader_parameter("nebula_a", _colors["neb_a"])
 	sky_mat.set_shader_parameter("nebula_b", _colors["neb_b"])
 	sky_mat.set_shader_parameter("glow_color", _colors["glow"])
-	sky_mat.set_shader_parameter("scroll", _scroll)
 	sky_mat.set_shader_parameter("time_scale", 1.0)
 	sky_mat.set_shader_parameter("cloud_cover", _cloud)
 	if planet_mat != null:

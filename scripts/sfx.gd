@@ -36,6 +36,12 @@ func _ready() -> void:
 	_pop = _sweep(680.0, 430.0, 0.07, 0.26)
 
 
+## 立即停止所有播放中的音效（自检/退出前清理，避免退出时播放实例泄漏警告）。
+func stop_all() -> void:
+	for p in _players:
+		p.stop()
+
+
 func _play(stream: AudioStream, pitch := 1.0) -> void:
 	if not enabled:
 		return

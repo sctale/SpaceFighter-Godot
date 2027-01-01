@@ -35,6 +35,8 @@ func available(u: Dictionary) -> bool:
 			return m.player_shields < CFG.MAX_SHIELDS
 		"speed":
 			return float(m.upgrades["speed"]) < CFG.UPGRADE_SPEED_MAX
+		"overdrive":
+			return float(m.upgrades["overdrive_bonus"]) < float(CFG.UPGRADE_OVERDRIVE_MAX_STACKS) * CFG.UPGRADE_OVERDRIVE_STEP
 	return true
 
 

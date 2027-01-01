@@ -47,6 +47,11 @@ func _process(delta: float) -> void:
 		if _last_state != "" and (state == "menu" or _last_state == "menu"):
 			_fade = 1.0
 		_modal_t = 0.0
+		# C3：从菜单/设置进入游戏（含首局）时强制弹出当前星区入场横幅
+		if (state == "game" or state == "paused" or state == "upgrade" or state == "over") \
+				and (_last_state == "menu" or _last_state == "settings" or _last_state == ""):
+			_banner_zone = int(main.zone)
+			_banner_t = 2.4
 		_last_state = state
 	_fade = maxf(0.0, _fade - delta * 3.4)
 	if state == "paused" or state == "over" or state == "upgrade" or state == "settings":
@@ -376,20 +381,21 @@ func _draw_results(vw: float, vh: float, st: float, sb: float, flash: String) ->
 	var shown := int(roundf(float(main.score) * cnt))
 	skin.text_center(self, vw * 0.5, card.position.y + 228.0, "%d" % shown, 44, skin.INK, 0)
 	skin.text_center(self, vw * 0.5, card.position.y + 248.0, "得分", 10, skin.INK_SOFT, 0)
-	# 新纪录徽章：分数滚动完后弹入（1.02s 之后）
-	if int(main.score) >= int(main.best_score) and int(main.score) > 0 \
+	# 新纪录徽章：分数滚动完后弹入（1.02s 之后）；按当前模式最高分判定
+	if int(main.score) >= int(main.best_for_mode()) and int(main.score) > 0 \
 			and _modal_t > 1.02:
 		var nk := _ease_out(clampf((_modal_t - 1.02) / 0.22, 0.0, 1.0))
 		var rr := Rect2(vw * 0.5 - 74.0, card.position.y + 258.0 + (1.0 - nk) * 6.0, 148.0, 24.0)
 		skin.panel(self, rr, skin.GOLD, 8.0, skin.BORDER, 2.0, false)
 		skin.text_center(self, vw * 0.5, rr.position.y + 17.0, "新纪录", 11, skin.BG_PRIMARY, 0)
 	var zn: String = String(UIMenu.ZONE_NAMES[clampi((int(main.zone) - 1) % 10, 0, 9)])
+	# B3：各模式只显示自己的纪录（无尽：最远区数 + 无尽最高分；巡航：巡航最高分）
+	var record_text := ("%02d 区 · %d" % [int(main.best_endless), int(main.best_endless_score)]) if endless else "%d" % int(main.best_campaign_score)
 	var rows := [
 		["最远星区", "%02d  %s" % [int(main.zone), zn]],
 		["击坠", "%d" % int(main.total_kills)],
 		["擦弹 / 裂隙", "%d / %d" % [int(main.graze), int(main.rift)]],
-		["无尽纪录" if endless else "最高分",
-			"%02d 区" % int(main.best_endless) if endless else "%d" % int(main.best_score)],
+		["无尽纪录" if endless else "最高分", record_text],
 	]
 	for i in range(4):
 		var rr := Rect2(card.position.x + 26.0, card.position.y + 296.0 + i * 40.0, w - 52.0, 32.0)

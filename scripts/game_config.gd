@@ -7,6 +7,8 @@ const HEIGHT := 960.0
 
 # 运行时视口：540x960 只是设计基准。Main 会根据手机实际屏幕改成
 # 例如 540x1200（长屏）或 720x960（平板），玩法边界与 HUD 全部跟随 VIEW。
+# 注意：VIEW/SAFE_* 是全局单例状态，只允许 Main._update_viewport_layout 通过
+# set_view/set_safe 修改；其它模块一律只读，避免多处写入不同步。
 static var VIEW := Vector2(WIDTH, HEIGHT)
 static var SAFE_TOP := 0.0
 static var SAFE_BOTTOM := 0.0
@@ -249,6 +251,7 @@ const UPGRADE_DAMAGE_STEP := 0.12
 const UPGRADE_DRONE_STEP := 0.25
 const UPGRADE_NOVA_STEP := 0.25
 const UPGRADE_OVERDRIVE_STEP := 1.5
+const UPGRADE_OVERDRIVE_MAX_STACKS := 3   # 超频延长最多叠 3 层（+4.5s）
 const UPGRADE_SPEED_STEP := 0.08
 const UPGRADE_SPEED_MAX := 1.30
 const UPGRADE_CRATE_STEP := 0.25
@@ -475,11 +478,10 @@ const MAX_DRONES := 4
 const DRONE_KINDS := ["gunner", "lance", "aegis", "swarm"]
 const DRONE_SLOTS_1 := [Vector2(-64, 8)]
 const DRONE_SLOTS_2 := [Vector2(-64, 8), Vector2(64, 8)]
-# 三机编队：两翼僚机 + 右后内侧僚机。第三槽刻意避开 y 轴中列
-# （尾焰从机体 +30 烧到约 +88，子弹也从机体正中向上发射），
-# 同时避开 HUD：左下武器板 x<=230/y>=874、右下冲刺键 x>=356；
-# 也受底部边界限制（player 最低 y=view-104）。
-const DRONE_SLOTS_3 := [Vector2(-84, 2), Vector2(84, 2), Vector2(44, 62)]
+# 三机编队：与四机编队共用前三槽（3→4 架时已有机体不重排，新僚机落 (52,6)）。
+# 所有槽位统一硬规则：y <= 9（玩家贴底时不压底部 HUD）、|x| >= 42（避开尾焰与
+# 子弹中列）；槽位由 verify_numbers.gd 对 1/2/3/4 机统一断言。
+const DRONE_SLOTS_3 := [Vector2(-104, 0), Vector2(104, 0), Vector2(-52, 6)]
 # 四机编队：两翼外扩 + 内侧浅 V（内侧只低 6px）。
 # 玩家最低点距屏幕底 104px，而左下武器板高 86px、右下冲刺键也在同一带；
 # 因此所有槽的 y 必须 <= 9，僚机下缘才不会压到 HUD 面板。
@@ -538,6 +540,13 @@ static func endless_scale(zone: int) -> float:
 static func boss_hp_scale(zone: int) -> float:
 	return (1.0 + minf(BOSS_HP_GROWTH_CAP, maxf(0, zone - 1) * BOSS_HP_SECTOR_GROWTH)) \
 		* endless_scale(zone)
+
+
+## 超频剩余时间上限：基础 7s + 升级加成，且不低于 OVERDRIVE_MAX（9.5s）。
+## 触发（_trigger_nova）与击杀延长（kill_enemy）共用同一上限，避免高加成时
+## 击杀延长把剩余时间截回 9.5s。
+static func overdrive_cap(bonus: float) -> float:
+	return maxf(OVERDRIVE_MAX, OVERDRIVE_TIME + bonus)
 
 
 ## 每星区最短停留：30s 起，逐区 +1.2s（第 10 区约 40.8s）。
@@ -621,6 +630,17 @@ static func boss_anchor_y(h: float) -> float:
 ## 裂隙光幕列数 = max(9, round(W/40))（540 → 14 列）。
 static func wall_gap_cols(w: float) -> int:
 	return maxi(9, int(roundf(w / 40.0)))
+
+
+## 裂隙光幕单列中心 x：clamp((col+0.5)×W/cols, 10, W−10)（对齐 web wallGap）。
+## 屏幕固定坐标，不跟随 Boss 悬停偏移，保证青环缺口提示与弹墙缺口对齐。
+static func wall_col_x(col: int, cols: int, w: float) -> float:
+	return clampf((float(col) + 0.5) * w / float(maxi(1, cols)), 10.0, w - 10.0)
+
+
+## 裂隙光幕缺口中心 x（青环提示用）：(gap_idx + gap/2) × W/cols（同屏幕坐标系）。
+static func wall_gap_center_x(gap_idx: int, gap_w: int, cols: int, w: float) -> float:
+	return (float(gap_idx) + float(gap_w) * 0.5) * w / float(maxi(1, cols))
 
 
 ## 裂隙光幕缺口列数：三阶段 3/2，其余 4/3（按密度档）。

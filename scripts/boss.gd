@@ -147,6 +147,13 @@ func setup(p_index: int, p_zone: int, p_tier: int, p_diff: Dictionary) -> void:
 	_pending.clear()
 	_emitter = Callable()
 
+## 释放捕获 self 的 lambda（_pending 节拍 / _emitter 发射器），打断 RefCounted 引用环；
+## 重开、回菜单、替换 Boss 前调用，避免旧 Boss 泄漏。
+func release_refs() -> void:
+	_pending.clear()
+	_emitter = Callable()
+
+
 func hp_frac() -> float:
 	return clampf(hp / max_hp, 0.0, 1.0)
 
@@ -592,13 +599,13 @@ func _build_beats() -> void:
 		13:  # 裂隙光幕（整排针弹留缺口，青环标出口）
 			var cols13 := CFG.wall_gap_cols(CFG.VIEW.x)
 			var gap13 := CFG.wall_gap_width(phase, tier)
-			var step13 := CFG.VIEW.x / cols13
 			var plan13 := func():
 				var gap_idx := randi() % (cols13 - gap13 + 1)
 				_gap_cols.clear()
 				for i in range(gap13):
 					_gap_cols.append(gap_idx + i)
-				var gx := (gap_idx + gap13 * 0.5) * step13
+				# 青环提示与弹墙共用屏幕固定坐标系（不随 Boss 悬停偏移，对齐原版 wallGap）
+				var gx := CFG.wall_gap_center_x(gap_idx, gap13, cols13, CFG.VIEW.x)
 				for i in range(4):
 					_impact(Vector2(gx, pos.y + (30.0 * i + 40.0)),
 						Color.html("#35e0c8"), 26.0, 0.45)
@@ -609,13 +616,14 @@ func _build_beats() -> void:
 				for c in range(cols13):
 					if _gap_cols.has(c):
 						continue
-					var fx := pos.x + clampf((c + 0.5) * step13, 10.0, CFG.VIEW.x - 10.0) - CFG.VIEW.x * 0.5
+					var fx := CFG.wall_col_x(c, cols13, CFG.VIEW.x)
 					_bullet(Vector2(fx, fy), PI * 0.5, spd, "needle", 5.0)
 			_at(0.10, plan13)
 			_at(0.62, func():
 				fire13.call()
 				_fan_at(_aim_now(), 3, 0.5, _boss_speed() * 0.9))
 			_at(1.40, plan13)
+			_at(1.92, fire13)
 			if p >= 2:
 				_at(2.30, plan13)
 			_at(2.70, func():

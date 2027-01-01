@@ -111,6 +111,10 @@ func _initialize() -> void:
 	_eq(failures, "beh.od.killExtend", CFG.OVERDRIVE_KILL_EXTEND, 0.11)
 	_eq(failures, "beh.od.eliteExtend", CFG.OVERDRIVE_ELITE_KILL_EXTEND, 0.26)
 	_eq(failures, "beh.od.max", CFG.OVERDRIVE_MAX, 9.5)
+	_eq(failures, "beh.od.maxStacks", CFG.UPGRADE_OVERDRIVE_MAX_STACKS, 3)
+	_eq(failures, "beh.od.capBase", CFG.overdrive_cap(0.0), 9.5)
+	_eq(failures, "beh.od.cap3", CFG.overdrive_cap(3.0), 10.0)
+	_eq(failures, "beh.od.capMax", CFG.overdrive_cap(4.5), 11.5)
 	# 反射护盾
 	_eq(failures, "beh.reflect.duration", CFG.REFLECT_DURATION, 8.0)
 	_eq(failures, "beh.reflect.invuln", CFG.INVULN_AFTER_REFLECT, 1.5)
@@ -188,6 +192,12 @@ func _initialize() -> void:
 	_eq(failures, "beh.bossFlow.wallCols", CFG.wall_gap_cols(540.0), 14)
 	_eq(failures, "beh.bossFlow.wallGap.p2t0", CFG.wall_gap_width(2, 0), 3)
 	_eq(failures, "beh.bossFlow.wallGap.p0t1", CFG.wall_gap_width(0, 1), 3)
+	# v1.15.1：光幕列/缺口共用屏幕固定坐标（不随 Boss 偏移）→ 青环提示与弹墙缺口对齐
+	_eq(failures, "beh.wall.col0", CFG.wall_col_x(0, 14, 540.0), 0.5 * 540.0 / 14.0)
+	_eq(failures, "beh.wall.colLast", CFG.wall_col_x(13, 14, 540.0), 13.5 * 540.0 / 14.0)
+	_eq(failures, "beh.wall.gapCenter",
+		CFG.wall_gap_center_x(2, 4, 14, 540.0),
+		(CFG.wall_col_x(2, 14, 540.0) + CFG.wall_col_x(5, 14, 540.0)) * 0.5)
 	_eq(failures, "beh.bossFlow.chargeTarget", CFG.charge_target_y(259.2, 960.0), 662.4)
 
 	# ---- 弹体行为常量（Unity Projectile：水雷/波动/等离子/挥发型）----
@@ -208,22 +218,27 @@ func _initialize() -> void:
 	_eq(failures, "beh.bullet.cap", CFG.MAX_ENEMY_BULLETS, 420)
 
 	# ---- 僚机挂点 / 射速（Unity DroneShip）----
-	_eq(failures, "beh.drone.slots3", CFG.DRONE_SLOTS_3[2], Vector2(44, 62))
-	# 三机编队不得遮挡尾焰/子弹中列：第三槽 |x| 需大于机体半宽 + 僚机半宽，
-	# y 需落在机体下缘之下且仍在玩家最低点（view-104）的可视范围内
-	_eq(failures, "beh.drone.clearFlame", absf(CFG.DRONE_SLOTS_3[2].x) >= 42.0, true)
-	_eq(failures, "beh.drone.onScreen", CFG.DRONE_SLOTS_3[2].y + 18.0 <= 104.0, true)
-	# 四机编队：左右对称、避开尾焰/子弹中列，且整排抬到 HUD 面板之上
-	# （玩家最低点距屏底 104px，武器板/技能键占底部 86px → 槽 y 需 <= 9）
+	# 1/2/3/4 机全部槽位统一硬规则：|x| >= 42（避尾焰/子弹中列）、y <= 9（不压底部 HUD）
+	var all_slots := {
+		"1": CFG.DRONE_SLOTS_1, "2": CFG.DRONE_SLOTS_2,
+		"3": CFG.DRONE_SLOTS_3, "4": CFG.DRONE_SLOTS_4,
+	}
+	for nkey in all_slots:
+		for slot in all_slots[nkey]:
+			var v: Vector2 = slot
+			_eq(failures, "beh.drone.slots%s.clearFlame.%d" % [nkey, int(v.x)], absf(v.x) >= 42.0, true)
+			_eq(failures, "beh.drone.slots%s.yLe9.%d" % [nkey, int(v.x)], v.y <= 9.0, true)
+			_eq(failures, "beh.drone.slots%s.clearHud.%d" % [nkey, int(v.x)],
+				CFG.BOUND_BOTTOM_INSET - (v.y + 9.0) >= 86.0, true)
+	# 3 机 = 4 机编队前三槽（3→4 架时已有机体不重排）
+	_eq(failures, "beh.drone.slots3.prefixOf4", CFG.DRONE_SLOTS_3, CFG.DRONE_SLOTS_4.slice(0, 3))
+	_eq(failures, "beh.drone.slots2.symmetry",
+		[CFG.DRONE_SLOTS_2[0].x, CFG.DRONE_SLOTS_2[0].y],
+		[-CFG.DRONE_SLOTS_2[1].x, CFG.DRONE_SLOTS_2[1].y])
+	# 四机编队左右对称
 	_eq(failures, "beh.drone.slots4.symmetry",
 		[CFG.DRONE_SLOTS_4[0].x, CFG.DRONE_SLOTS_4[2].x],
 		[-CFG.DRONE_SLOTS_4[1].x, -CFG.DRONE_SLOTS_4[3].x])
-	for slot in CFG.DRONE_SLOTS_4:
-		var v: Vector2 = slot
-		_eq(failures, "beh.drone.slots4.clearFlame.%d" % int(v.x), absf(v.x) >= 42.0, true)
-		_eq(failures, "beh.drone.slots4.onScreen.%d" % int(v.x), v.y + 18.0 <= 104.0, true)
-		_eq(failures, "beh.drone.slots4.clearHud.%d" % int(v.x),
-			CFG.BOUND_BOTTOM_INSET - (v.y + 9.0) >= 86.0, true)
 	_eq(failures, "beh.drone.cd.aegis", CFG.drone_fire_cd("aegis", "pulse"), 0.5)
 	_eq(failures, "beh.drone.cd.swarmGunner", CFG.drone_fire_cd("gunner", "swarm"), 0.86)
 	_eq(failures, "beh.drone.cd.prismLance", CFG.drone_fire_cd("lance", "prism"), 0.82)

@@ -17,6 +17,19 @@ var mote_diamond := PackedVector2Array([
 var mote_outline := PackedVector2Array([
 	Vector2(0, -8.5), Vector2(5.5, 0), Vector2(0, 8.5), Vector2(-5.5, 0),
 	Vector2(0, -8.5)])
+# D1：绘制热路径复用模板（避免每帧每护盾/每精英新建数组）
+var shield_hex_tpl := PackedVector2Array([
+	Vector2(11.0, 0.0), Vector2(5.5, 9.526279), Vector2(-5.5, 9.526279),
+	Vector2(-11.0, 0.0), Vector2(-5.5, -9.526279), Vector2(5.5, -9.526279),
+	Vector2(11.0, 0.0)])
+var star8_unit_tpl := PackedVector2Array([
+	Vector2(0.0, -1.0), Vector2(0.2475, -0.2475), Vector2(1.0, 0.0),
+	Vector2(0.2475, 0.2475), Vector2(0.0, 1.0), Vector2(-0.2475, 0.2475),
+	Vector2(-1.0, 0.0), Vector2(-0.2475, -0.2475)])
+const DRONE_ART := {
+	"gunner": "drone_seeker", "lance": "drone_cannon",
+	"aegis": "drone_support", "swarm": "drone_swarm",
+}
 
 class Bullet:
 	var pos: Vector2
@@ -97,7 +110,9 @@ var multiplier := 1
 # 界面状态 / 存档 / 音效
 var in_menu := true
 var settings_open := false
-var best_score := 0
+var save_path := "user://save.cfg"   # 正式存档；-selftest / -shot 等调试模式改写到独立文件
+var best_campaign_score := 0   # 巡航最高分（[score] best_campaign）
+var best_endless_score := 0    # 无尽最高分（[score] best_endless_score）
 var runs := 0                # 生涯出击次数（[stats] runs，新手引导判定用）
 var tutorial_on := false     # 本局是否显示新手操作提示（前 TUTORIAL_RUNS 局）
 var tutorial_t := 0.0        # 本局游戏内计时（引导提示时间窗）
@@ -156,6 +171,7 @@ var drag_offset := Vector2.ZERO
 var zone := 1
 var total_kills := 0
 var _tex_cache: Dictionary = {}
+var _needle_tpl_cache: Dictionary = {}
 var _keyart_cache: Dictionary = {}
 # 热路径用：避免每帧把 "#ff6f91" 这种字符串重新解析成 Color
 var _color_cache: Dictionary = {}
@@ -214,6 +230,7 @@ func _ready() -> void:
 	if is_mobile:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	weapons.spawn = _player_spawn_bullet
+	weapons.line_changed.connect(_on_weapon_line_changed)
 	sfx = Sfx.new()
 	add_child(sfx)
 	music = MusicPlayer.new()
@@ -222,9 +239,14 @@ func _ready() -> void:
 	collisions = CollisionSystem.new(self)
 	upgrade_flow = UpgradeSystem.new(self)
 	_load_font()
+	var args := OS.get_cmdline_user_args()
+	# B2 存档隔离：自检/截图/调试模式绝不写真实玩家存档
+	if args.has("-selftest"):
+		save_path = "user://selftest.cfg"
+	elif args.has("-shot") or args.has("-play") or args.has("-boss"):
+		save_path = "user://debug_mode.cfg"
 	_load_best()
 	_spawn_visuals()
-	var args := OS.get_cmdline_user_args()
 	# headless 行为自检：`godot --headless --path . -- -selftest`
 	if args.has("-selftest"):
 		_run_selftest()
@@ -278,7 +300,8 @@ func _ready() -> void:
 			total_kills = 260
 			stars = 3
 			stat_new_boss = 9
-			_save_best()
+			# 只改内存供截图展示（不落盘，避免污染真实存档）
+			best_campaign_score = maxi(best_campaign_score, score)
 		elif _shot_mode == "menu_stats":
 			# v1.15.0：主菜单生涯统计行（出击 / 最远星区 / Boss 图鉴）
 			in_menu = true
@@ -371,6 +394,10 @@ func _ready() -> void:
 			_reset_game()
 			tutorial_on = true
 			tutorial_t = 0.3 if _shot_mode == "tutorial" else 4.7
+		elif _shot_mode == "zone_banner":
+			# v1.15.1：第一星区入场横幅（进入游戏边沿强制弹出）
+			in_menu = false
+			_reset_game()
 		elif _shot_mode == "nova_ready":
 			# v1.13.0：星爆就绪脉冲与金按钮（直接置就绪态，避免首帧大 delta 冲掉计时）
 			in_menu = false
@@ -465,8 +492,11 @@ func _load_font() -> void:
 
 func _load_best() -> void:
 	var cfg := ConfigFile.new()
-	if cfg.load("user://save.cfg") == OK:
-		best_score = int(cfg.get_value("score", "best", 0))
+	if cfg.load(save_path) == OK:
+		# 旧档迁移：只有 best 时按巡航最高分读入（旧 best 可能被无尽写脏，CHANGELOG 注明）
+		best_campaign_score = int(cfg.get_value("score", "best_campaign",
+			cfg.get_value("score", "best", 0)))
+		best_endless_score = int(cfg.get_value("score", "best_endless_score", 0))
 		best_endless = int(cfg.get_value("score", "best_endless", 0))
 		runs = int(cfg.get_value("stats", "runs", 0))
 		stat_kills = int(cfg.get_value("stats", "kills", 0))
@@ -481,10 +511,25 @@ func _load_best() -> void:
 	_apply_opts()
 
 
+## 按模式取最高分：无尽只看无尽纪录，巡航只看巡航纪录（UI / 新纪录判定统一入口）。
+func best_for_mode(m: String = "") -> int:
+	var mm := mode if m == "" else m
+	return best_endless_score if mm == "endless" else best_campaign_score
+
+
+## 写入 [score] 新字段并擦除旧 best 键（旧档迁移在 _load_best 完成）。
+func _write_score_section(cfg: ConfigFile) -> void:
+	cfg.set_value("score", "best_campaign", best_campaign_score)
+	cfg.set_value("score", "best_endless_score", best_endless_score)
+	cfg.set_value("score", "best_endless", best_endless)
+	if cfg.has_section_key("score", "best"):
+		cfg.erase_section_key("score", "best")
+
+
 func _save_opts() -> void:
 	var cfg := ConfigFile.new()
-	cfg.load("user://save.cfg")
-	cfg.set_value("score", "best", best_score)
+	cfg.load(save_path)
+	_write_score_section(cfg)
 	cfg.set_value("opt", "music", opt_music)
 	cfg.set_value("opt", "sfx", opt_sfx)
 	cfg.set_value("opt", "shake", opt_shake)
@@ -504,22 +549,26 @@ func _apply_opts() -> void:
 
 
 func _save_best() -> void:
-	# 无尽模式单独记最远星区与最高分，不污染巡航纪录
+	# v1.15.1：巡航/无尽最高分分离，各写各的字段，互不污染
+	var changed := false
 	if mode == "endless":
-		if zone <= best_endless and score <= best_score:
-			return
-		best_endless = maxi(best_endless, zone)
-		best_score = maxi(best_score, score)
+		if score > best_endless_score:
+			best_endless_score = score
+			changed = true
+		if zone > best_endless:
+			best_endless = zone
+			changed = true
 	else:
-		if score <= best_score:
-			return
-		best_score = score
-	# A1 修复：先 load 再合并写回，避免新 ConfigFile 直接 save 抹掉 [opt] 偏好。
+		if score > best_campaign_score:
+			best_campaign_score = score
+			changed = true
+	if not changed:
+		return
+	# 先 load 再合并写回，避免新 ConfigFile 直接 save 抹掉 [opt]/[stats] 段
 	var cfg := ConfigFile.new()
-	cfg.load("user://save.cfg")
-	cfg.set_value("score", "best", best_score)
-	cfg.set_value("score", "best_endless", best_endless)
-	cfg.save("user://save.cfg")
+	cfg.load(save_path)
+	_write_score_section(cfg)
+	cfg.save(save_path)
 
 
 ## v1.13.0：出击计数（新手引导按局数启用）。合并写回，不动其它段。
@@ -531,12 +580,12 @@ func _bump_runs() -> void:
 ## v1.15.0：生涯统计合并写回（[stats] 段；不覆盖 [score] / [opt]）。
 func _save_stats() -> void:
 	var cfg := ConfigFile.new()
-	cfg.load("user://save.cfg")
+	cfg.load(save_path)
 	cfg.set_value("stats", "runs", runs)
 	cfg.set_value("stats", "kills", stat_kills)
 	cfg.set_value("stats", "best_zone", stat_best_zone)
 	cfg.set_value("stats", "boss_mask", stat_boss_mask)
-	cfg.save("user://save.cfg")
+	cfg.save(save_path)
 
 
 ## v1.15.0：Boss 首杀记录（只改内存，写盘由调用方决定）。
@@ -604,6 +653,18 @@ func run_stars() -> int:
 ## 行为自检：确保判定不是"击杀帧才结算"的回归版本。
 func _run_selftest() -> void:
 	var failures := 0
+	# 静默音频：自检会反复 _reset_game 切 BGM，headless 音频驱动不回收 playback 实例，
+	# 会产生退出泄漏警告；同时禁用音效播放（音乐状态机照常跟踪星区）。
+	music.silent = true
+	music.stop()
+	sfx.enabled = false
+	# 保存内存态，结束恢复（配合独立 save_path，禁止污染真实存档）
+	var keep_state := {
+		"runs": runs, "kills": stat_kills, "best_zone": stat_best_zone,
+		"boss_mask": stat_boss_mask, "new_boss": stat_new_boss,
+		"best_campaign": best_campaign_score, "best_endless_score": best_endless_score,
+		"best_endless": best_endless, "mode": mode, "difficulty": difficulty,
+	}
 
 	# 1) 没有任何击杀时，贴脸弹幕也必须扣除船体
 	_reset_game()
@@ -863,10 +924,262 @@ func _run_selftest() -> void:
 	stat_boss_mask = keep_mask
 	stat_new_boss = keep_new
 
+	# 18) v1.15.1 A2：超频上限——高加成（10s）时击杀延长不得把剩余时间截回 9.5s
+	_reset_game()
+	upgrades["overdrive_bonus"] = 3.0
+	nova = 100.0
+	_trigger_nova()
+	var od_ok := is_equal_approx(overdrive, 10.0)
+	overdrive = minf(CFG.overdrive_cap(3.0), overdrive + CFG.OVERDRIVE_KILL_EXTEND)
+	if not od_ok or overdrive < 9.999:
+		failures += 1
+		print("SELFTEST_FAIL overdrive cap od=%.2f ok=%s" % [overdrive, str(od_ok)])
+
+	# 19) v1.15.1 A1：裂隙光幕 move 13 在 0.62 / 1.92 各发一轮完整弹墙（补齐 [1.92] 节拍）
+	_reset_game()
+	_start_boss()
+	boss.entered = true
+	boss.phase = 0
+	boss.move_index = 13
+	boss._begin_move()
+	for i in range(20):
+		boss._tick_pending(0.1)
+	var wall_needles := 0
+	for eb in enemy_bullets:
+		if eb.kind == "needle":
+			wall_needles += 1
+	var wall_cols := CFG.wall_gap_cols(CFG.VIEW.x)
+	var wall_gap_n := CFG.wall_gap_width(0, 0)
+	if wall_needles != 2 * (wall_cols - wall_gap_n):
+		failures += 1
+		print("SELFTEST_FAIL wall beats needle=%d expect=%d"
+			% [wall_needles, 2 * (wall_cols - wall_gap_n)])
+
+	# 20) v1.15.1 A5：精英重弹等离子弹 life 3.2 / split 6；Boss 重弹 split 7 生效
+	_reset_game()
+	var elite_e := Enemy.new()
+	elite_e.setup("bulwark", CFG.ENEMY_TYPES["bulwark"], Vector2(270.0, 200.0), 1, 0, true, "none", 1.0)
+	elite_e.spawn_bullet = _enemy_spawn_bullet
+	elite_e.spawn_child = waves.spawn_child
+	elite_e.player_pos_fn = _player_pos
+	elite_e._do_fire(CFG.DIFFICULTY["standard"])
+	var plasma_ok := true
+	var plasma_n := 0
+	for eb in enemy_bullets:
+		if eb.kind == "plasma":
+			plasma_n += 1
+			if not is_equal_approx(eb.life, 3.2) or eb.split_on_expire != 6:
+				plasma_ok = false
+	if plasma_n != 2 or not plasma_ok:
+		failures += 1
+		print("SELFTEST_FAIL elite plasma n=%d ok=%s" % [plasma_n, str(plasma_ok)])
+	_reset_game()
+	_start_boss()
+	boss.entered = true
+	boss.phase = 1
+	boss.move_index = 7
+	boss._begin_move()
+	boss._tick_pending(0.13)
+	var boss_plasma := 0
+	var boss_plasma_ok := true
+	for eb in enemy_bullets:
+		if eb.kind == "plasma":
+			boss_plasma += 1
+			if not is_equal_approx(eb.life, 3.4) or eb.split_on_expire != 7:
+				boss_plasma_ok = false
+	if boss_plasma != 2 or not boss_plasma_ok:
+		failures += 1
+		print("SELFTEST_FAIL boss plasma n=%d ok=%s" % [boss_plasma, str(boss_plasma_ok)])
+
+	# 21) v1.15.1 B1：_reset_game / _to_menu 清空慢镜/冻结/震屏/确认/光束残留
+	_reset_game()
+	hitstop = 0.1
+	slowmo_t = 1.0
+	slowmo_scale = 0.28
+	shake = 5.0
+	shake_t = 0.3
+	hurt_flash = 0.5
+	shield_flash = 0.5
+	confirm_action = "restart"
+	confirm_t = 2.0
+	_reset_game()
+	if hitstop != 0.0 or slowmo_t != 0.0 or not is_equal_approx(slowmo_scale, 1.0) \
+			or shake != 0.0 or shake_t != 0.0 or hurt_flash != 0.0 or shield_flash != 0.0 \
+			or confirm_action != "" or confirm_t != 0.0:
+		failures += 1
+		print("SELFTEST_FAIL reset presentation state")
+	beams.append(Beam.new())
+	_to_menu()
+	if not beams.is_empty() or slowmo_t != 0.0 or hitstop != 0.0 or shake != 0.0:
+		failures += 1
+		print("SELFTEST_FAIL menu cleanup beams=%d" % beams.size())
+
+	# 22) v1.15.1 B4：任意路径换线（含自动解锁/换线箱）同步清零 swap_idle
+	_reset_game()
+	swap_idle = 5.0
+	weapons.grant_line("prism")
+	var swap_ok := swap_idle == 0.0
+	swap_idle = 8.0
+	weapons.swap_to_best(30.0)
+	if not swap_ok or swap_idle != 0.0:
+		failures += 1
+		print("SELFTEST_FAIL swap idle auto=%s idle=%s" % [str(swap_ok), str(swap_idle)])
+
+	# 23) v1.15.1 B5：Boss 崩解瞬间清残弹 + 无敌覆盖崩解动画，首杀/结算不丢
+	_reset_game()
+	player_shields = 0
+	player_invuln = 0.0
+	_start_boss()
+	boss.entered = true
+	boss.hp = 1.0
+	var pb_kill := Bullet.new(boss.pos, Vector2.ZERO, 5.0, 10.0, 4.0, true, Color.WHITE, "bolt")
+	pb_kill.prev = boss.pos
+	player_bullets.append(pb_kill)
+	var eb_kill := Bullet.new(player_pos, Vector2.ZERO, 6.0, 1.0, 4.0, false, Color.WHITE, "orb")
+	eb_kill.prev = player_pos
+	enemy_bullets.append(eb_kill)
+	collisions.resolve()
+	var dying_ok: bool = boss != null and boss.dying and enemy_bullets.is_empty() \
+		and player_invuln >= 1.3 and not game_over and player_lives == 3
+	var boss_idx := boss.index if boss != null else -1
+	if not dying_ok:
+		failures += 1
+		print("SELFTEST_FAIL boss dying guard")
+	if boss != null:
+		_update_boss(1.3)
+	if boss != null or stat_new_boss != boss_idx or not boss_cleared:
+		failures += 1
+		print("SELFTEST_FAIL boss dying settle boss=%s new=%d cleared=%s"
+			% [str(boss), stat_new_boss, str(boss_cleared)])
+
+	# 24) v1.15.1 B6：破片生成统一受 MAX_ENEMY_BULLETS 上限约束
+	_reset_game()
+	while enemy_bullets.size() < CFG.MAX_ENEMY_BULLETS:
+		enemy_bullets.append(Bullet.new(Vector2(10, 10), Vector2.ZERO, 6.0, 1.0, 4.0, false,
+			Color.WHITE, "orb"))
+	var mine_cap := Bullet.new(Vector2(270, 300), Vector2.ZERO, 9.0, 1.0, 8.0, false,
+		Color.WHITE, "mine")
+	mine_cap.split_on_expire = 10
+	_burst_mine(mine_cap)
+	var mine_cap_ok := enemy_bullets.size() <= CFG.MAX_ENEMY_BULLETS
+	var plasma_cap := Bullet.new(Vector2(270, 300), Vector2.ZERO, 13.0, 1.0, 8.0, false,
+		Color.WHITE, "plasma")
+	_burst_plasma(plasma_cap)
+	if not mine_cap_ok or enemy_bullets.size() > CFG.MAX_ENEMY_BULLETS:
+		failures += 1
+		print("SELFTEST_FAIL bullet cap n=%d" % enemy_bullets.size())
+
+	# 25) v1.15.1 C1：局内按 1/2/3 不再切换难度；菜单中仍可切
+	_reset_game()
+	difficulty = "standard"
+	in_menu = false
+	game_over = false
+	paused = false
+	upgrade_pending = false
+	settings_open = false
+	var key1 := InputEventKey.new()
+	key1.keycode = KEY_1
+	key1.pressed = true
+	_unhandled_input(key1)
+	var diff_in_game_ok := difficulty == "standard"
+	in_menu = true
+	_unhandled_input(key1)
+	if not diff_in_game_ok or difficulty != "cruise":
+		failures += 1
+		print("SELFTEST_FAIL difficulty key in_game=%s menu=%s" % [str(diff_in_game_ok), difficulty])
+	_reset_game()
+	difficulty = "standard"
+
+	# 26) v1.15.1 C2：Android 返回键状态机（游戏→暂停→恢复；结算→菜单；设置→关闭；选卡→忽略）
+	_reset_game()
+	settings_open = false
+	paused = false
+	_on_back_request()
+	var back_pause_ok := paused
+	_on_back_request()
+	var back_resume_ok := not paused
+	in_menu = true
+	settings_open = true
+	_on_back_request()
+	var back_settings_ok := not settings_open
+	in_menu = false
+	game_over = true
+	won = false
+	_on_back_request()
+	var back_over_ok := in_menu
+	_reset_game()
+	upgrade_pending = true
+	_on_back_request()
+	var back_upgrade_ok := upgrade_pending and not paused
+	_reset_game()
+	if not back_pause_ok or not back_resume_ok or not back_settings_ok \
+			or not back_over_ok or not back_upgrade_ok:
+		failures += 1
+		print("SELFTEST_FAIL back request")
+
+	# 27) v1.15.1 B2：自检模式使用独立存档路径（不写真实 save.cfg）
+	if save_path != "user://selftest.cfg":
+		failures += 1
+		print("SELFTEST_FAIL save isolation path=%s" % save_path)
+
+	# 28) v1.15.1 B3：巡航/无尽最高分分离，各写各的字段
+	var keep_c := best_campaign_score
+	var keep_es := best_endless_score
+	var keep_ez := best_endless
+	var keep_mode := mode
+	_reset_game()
+	best_campaign_score = 0
+	best_endless_score = 0
+	best_endless = 0
+	mode = "campaign"
+	score = 1234
+	zone = 3
+	_save_best()
+	var camp_ok: bool = best_campaign_score == 1234 and best_endless_score == 0 \
+		and best_for_mode("campaign") == 1234
+	mode = "endless"
+	score = 4321
+	zone = 12
+	_save_best()
+	var end_ok: bool = best_campaign_score == 1234 and best_endless_score == 4321 \
+		and best_endless == 12 and best_for_mode("endless") == 4321
+	best_campaign_score = keep_c
+	best_endless_score = keep_es
+	best_endless = keep_ez
+	mode = keep_mode
+	_reset_game()
+	if not camp_ok or not end_ok:
+		failures += 1
+		print("SELFTEST_FAIL best score separation")
+
+	# 恢复内存态 + 清理测试存档 + 停止音频后延迟一帧退出（避免退出时资源泄漏警告）
+	runs = int(keep_state["runs"])
+	stat_kills = int(keep_state["kills"])
+	stat_best_zone = int(keep_state["best_zone"])
+	stat_boss_mask = int(keep_state["boss_mask"])
+	stat_new_boss = int(keep_state["new_boss"])
+	best_campaign_score = int(keep_state["best_campaign"])
+	best_endless_score = int(keep_state["best_endless_score"])
+	best_endless = int(keep_state["best_endless"])
+	mode = String(keep_state["mode"])
+	difficulty = String(keep_state["difficulty"])
+	_reset_upgrades()
+	if FileAccess.file_exists(save_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
+	if music != null:
+		music.stop()
+		music.silent = false
+	if sfx != null:
+		sfx.stop_all()
+		sfx.enabled = opt_sfx
 	if failures == 0:
-		print("SELFTEST_OK n=17")
+		print("SELFTEST_OK n=28")
 	else:
 		print("SELFTEST_FAIL n=%d" % failures)
+	in_menu = true
+	paused = false
+	set_process(false)
+	await get_tree().process_frame
 	get_tree().quit(0 if failures == 0 else 1)
 
 
@@ -903,7 +1216,9 @@ func _process(delta: float) -> void:
 	if _shot_mode != "" and not _shot_taken:
 		_shot_t += delta
 		var wait := 3.6 if (_shot_mode == "play" or _shot_mode.begins_with("boss")) else 1.6
-		if _shot_mode == "nova_ready" or _shot_mode == "boss_phase":
+		if _shot_mode == "zone_banner":
+			wait = 0.7
+		elif _shot_mode == "nova_ready" or _shot_mode == "boss_phase":
 			wait = 0.55
 		if _shot_mode == "bossdeploy":
 			wait = 0.15
@@ -927,7 +1242,7 @@ func _process(delta: float) -> void:
 			graze = 88
 			rift = 32
 			total_kills = 120
-			best_score = 60000
+			best_campaign_score = 60000
 			stars = 2
 		if _shot_mode == "hurt" and _shot_t > wait - 0.3:
 			hurt_flash = 0.7
@@ -1247,6 +1562,8 @@ func _trigger_nova() -> void:
 		var boss_dmg := roundf(boss.max_hp * CFG.NOVA_BOSS_DAMAGE_FRAC) + CFG.NOVA_BOSS_DAMAGE_FLAT
 		boss.take_damage(boss_dmg)
 		boss.damage_flash()
+		if boss.dying:
+			_on_boss_dying()
 
 
 ## 星区击杀进度 0..1，HUD 进度条使用。
@@ -1271,6 +1588,9 @@ func _enemy_spawn_bullet(pos: Vector2, vel: Vector2, color: Color, radius: float
 		# 挥发词缀的等离子雷（Unity VolatileBlast）：life 1.2、引信 0.5、炸 6 发
 		b.fuse = float(extra["fuse"])
 		b.split_on_expire = int(extra.get("split", CFG.VOLATILE_SPLIT))
+	elif extra.has("split"):
+		# Boss 重弹压制的等离子弹：无引信、life 到期爆炸，仅指定分裂数（split 7）
+		b.split_on_expire = int(extra["split"])
 	b.wave = float(extra.get("wave", 0.0))
 	if bool(extra.get("homing", false)) or kind == "homing" or kind == "seeker":
 		b.homing = true
@@ -1292,6 +1612,8 @@ func _update_enemies(delta: float) -> void:
 # ---------------------------------------------------------------- Boss
 
 func _start_boss() -> void:
+	if boss != null:
+		boss.release_refs()
 	boss = Boss.new()
 	# v1.9.0：10 个星区各一台专属 Boss（0–9 不重复）；无尽模式从第 11 区起按 10 循环
 	var final := CFG.is_final_zone(int(zone)) and mode == "campaign"
@@ -1362,14 +1684,26 @@ func _on_boss_desperate() -> void:
 			Color.html("#FF6B7A"), 16)
 
 
+## v1.15.1 B5：Boss 血量归零进入崩解时调用——清残弹/光束并给玩家覆盖 1.2s 崩解动画的
+## 无敌帧，避免玩家在崩解窗口被残弹反杀、导致首杀记录与通关结算丢失。
+func _on_boss_dying() -> void:
+	enemy_bullets.clear()
+	beams.clear()
+	player_invuln = maxf(player_invuln, 1.3)
+
+
 func _update_boss(delta: float) -> void:
 	if boss == null:
 		return
 	boss.tick(delta, player_pos)
 	if boss.entered:
 		boss_pending = false
-	if boss.dying and not beams.is_empty():
-		beams.clear()  # Unity BossLaser.ClearAll：崩解即收光束
+	if boss.dying:
+		# 崩解期间持续清残弹/光束（首帧已在 _on_boss_dying 处理），避免被残弹反杀
+		if not beams.is_empty():
+			beams.clear()  # Unity BossLaser.ClearAll：崩解即收光束
+		if not enemy_bullets.is_empty():
+			enemy_bullets.clear()
 	if not boss.dying and player_invuln <= 0.0:
 		var dx := (player_pos.x - boss.pos.x) / boss.contact_rx()
 		var dy := (player_pos.y - boss.pos.y) / boss.contact_ry()
@@ -1707,10 +2041,11 @@ func _apply_crate(kind: String) -> void:
 	var col := Color.html("#FFC554")
 	match kind:
 		"gem":
-			score += int(roundf(25.0 * multiplier))
+			var gem_pts := int(roundf(float(CFG.CRATE_GEM_SCORE) * multiplier))
+			score += gem_pts
 			_gain_nova(CFG.NOVA_ON_GEM)
 			if fx != null:
-				fx.pickup(player_pos, Color.html("#FFE9B0"), "+%d" % int(roundf(25.0 * multiplier)))
+				fx.pickup(player_pos, Color.html("#FFE9B0"), "+%d" % gem_pts)
 			return
 		"weapon":
 			if not weapons.grant_level():
@@ -1852,8 +2187,9 @@ func _burst_mine(b: Bullet) -> void:
 	var speed := CFG.mine_burst_speed(zone)
 	for i in range(n):
 		var a := TAU * float(i) / n + b.seed * 0.3
-		enemy_bullets.append(Bullet.new(b.pos, Vector2(cos(a), sin(a)) * speed,
-			CFG.MINE_SHARD_RADIUS, 1.0, CFG.MINE_SHARD_LIFE, false, Color(1, 0.85, 0.35), "shard"))
+		# 统一走 _enemy_spawn_bullet，受 MAX_ENEMY_BULLETS 上限约束
+		_enemy_spawn_bullet(b.pos, Vector2(cos(a), sin(a)) * speed,
+			Color(1, 0.85, 0.35), CFG.MINE_SHARD_RADIUS, "shard", CFG.MINE_SHARD_LIFE)
 	if fx != null:
 		fx.impact(b.pos, Color(1, 0.82, 0.35, 0.85), 51.3, 0.3)
 	sfx.play_hit()
@@ -1865,8 +2201,8 @@ func _burst_plasma(b: Bullet) -> void:
 	var n := b.split_on_expire if b.split_on_expire > 0 else CFG.PLASMA_BURST_COUNT
 	for i in range(n):
 		var a := TAU * float(i) / n + b.seed
-		enemy_bullets.append(Bullet.new(b.pos, Vector2(cos(a), sin(a)) * CFG.PLASMA_BURST_SPEED,
-			CFG.PLASMA_SHARD_RADIUS, 1.0, CFG.PLASMA_SHARD_LIFE, false, Color(1, 0.6, 0.3), "orb"))
+		_enemy_spawn_bullet(b.pos, Vector2(cos(a), sin(a)) * CFG.PLASMA_BURST_SPEED,
+			Color(1, 0.6, 0.3), CFG.PLASMA_SHARD_RADIUS, "orb", CFG.PLASMA_SHARD_LIFE)
 	if fx != null:
 		fx.impact(b.pos, Color(0.61, 0.55, 1, 0.8), 59.4, 0.32)
 
@@ -1928,12 +2264,6 @@ func _unhandled_input(event: InputEvent) -> void:
 				paused = true
 				if music != null:
 					music.set_paused(true)
-			KEY_1:
-				difficulty = "cruise"
-			KEY_2:
-				difficulty = "standard"
-			KEY_3:
-				difficulty = "abyss"
 			KEY_SPACE:
 				_trigger_dash()
 			KEY_X:
@@ -1986,6 +2316,39 @@ func _unhandled_input(event: InputEvent) -> void:
 			_start_drag()
 	elif event is InputEventScreenDrag:
 		pointer_pos = event.position
+
+
+## Android 系统返回键状态机：设置页→关闭设置；暂停→恢复；结算→主菜单；
+## 升级选卡→忽略（必须选卡）；游戏中→暂停。由 _notification 调用。
+func _on_back_request() -> void:
+	if in_menu:
+		if settings_open:
+			settings_open = false
+		return
+	if upgrade_pending:
+		return
+	if paused:
+		paused = false
+		confirm_action = ""
+		if music != null:
+			music.set_paused(false)
+		return
+	if game_over:
+		_to_menu()
+		return
+	paused = true
+	if music != null:
+		music.set_paused(true)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		_on_back_request()
+
+
+## 任意路径换线（手动/升级包/换线箱/满级解锁）后，驻留共鸣与换线箱计时重新开始。
+func _on_weapon_line_changed(_id: String) -> void:
+	swap_idle = 0.0
 
 
 func _handle_ui_action(action: String) -> bool:
@@ -2115,6 +2478,16 @@ func _to_menu() -> void:
 	_save_best()
 	_record_run()
 	_reset_upgrades()
+	# B1：回菜单清空表现状态与光束残留，避免下次开局继承慢镜/震屏/光束
+	hitstop = 0.0
+	slowmo_t = 0.0
+	slowmo_scale = 1.0
+	shake = 0.0
+	shake_t = 0.0
+	hurt_flash = 0.0
+	shield_flash = 0.0
+	confirm_action = ""
+	confirm_t = 0.0
 	in_menu = true
 	settings_open = false
 	paused = false
@@ -2131,9 +2504,12 @@ func _to_menu() -> void:
 	total_kills = 0
 	player_bullets.clear()
 	enemy_bullets.clear()
+	beams.clear()
 	enemies.clear()
 	crates.clear()
 	drones.clear()
+	if boss != null:
+		boss.release_refs()
 	boss = null
 	boss_pending = false
 	boss_cleared = false
@@ -2152,6 +2528,16 @@ func _reset_game() -> void:
 	nova_ready_shown = false
 	phase_banner_t = 0.0
 	stat_new_boss = -1
+	# B1：重开清空表现状态，避免慢镜/冻结/震屏/确认窗口残留到新局
+	hitstop = 0.0
+	slowmo_t = 0.0
+	slowmo_scale = 1.0
+	shake = 0.0
+	shake_t = 0.0
+	hurt_flash = 0.0
+	shield_flash = 0.0
+	confirm_action = ""
+	confirm_t = 0.0
 	player_pos = Vector2(view_size.x * 0.5, view_size.y - CFG.RESPAWN_INSET - safe_bottom)
 	player_lives = int(upgrades["max_hull"])
 	player_invuln = CFG.INVULN_ON_SPAWN
@@ -2174,6 +2560,7 @@ func _reset_game() -> void:
 	pointer_active = false
 	weapons = WeaponSystem.new()
 	weapons.spawn = _player_spawn_bullet
+	weapons.line_changed.connect(_on_weapon_line_changed)
 	player_shields = CFG.START_SHIELDS
 	nova = 0.0
 	overdrive = 0.0
@@ -2184,6 +2571,8 @@ func _reset_game() -> void:
 	combo = 0
 	combo_timer = 0.0
 	multiplier = 1
+	if boss != null:
+		boss.release_refs()
 	boss = null
 	boss_pending = false
 	boss_cleared = false
@@ -2260,6 +2649,22 @@ func _draw() -> void:
 		_draw_player()
 		_draw_drones()
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## D1：shard/needle 弹体轮廓按半径缓存（局部坐标，+x 为飞行方向）。
+func _needle_tpl(r: float) -> Dictionary:
+	var key := snappedf(r, 0.01)
+	if _needle_tpl_cache.has(key):
+		return _needle_tpl_cache[key]
+	var rr := float(key)
+	var fill := PackedVector2Array([
+		Vector2(rr * 1.9, 0.0), Vector2(0.0, rr * 0.75),
+		Vector2(-rr * 1.2, 0.0), Vector2(0.0, -rr * 0.75),
+	])
+	var line := PackedVector2Array([fill[0], fill[1], fill[2], fill[3], fill[0]])
+	var tpl := {"fill": fill, "line": line}
+	_needle_tpl_cache[key] = tpl
+	return tpl
 
 
 func _blob(center: Vector2, radius: float, col: Color, layers := 7) -> void:
@@ -2350,11 +2755,10 @@ func _draw_crates() -> void:
 
 func _draw_drones() -> void:
 	# 美术映射对齐 Unity DroneShip：gunner→seeker 机体，lance→cannon 机体
-	var art := {"gunner": "drone_seeker", "lance": "drone_cannon", "aegis": "drone_support", "swarm": "drone_swarm"}
 	for i in range(drones.size()):
 		var dp := Vector2(drones[i]["pos"])
 		_blob(dp, 17.0, Color(0.85, 1.0, 0.96, 0.18), 5)
-		_draw_ship(String(art[drones[i]["kind"]]), dp, 16.0, 0.0, Color(1, 1, 1, 0.96))
+		_draw_ship(String(DRONE_ART[drones[i]["kind"]]), dp, 16.0, 0.0, Color(1, 1, 1, 0.96))
 
 
 func _draw_motes() -> void:
@@ -2401,14 +2805,13 @@ func _draw_bullets() -> void:
 		draw_circle(b.pos, r * 0.42, Color(1, 1, 1, 0.92))
 		match String(b.kind):
 			"shard", "needle":
+				# D1：按半径缓存弹体轮廓（单位方向 +x 为机头），旋转/平移绘制，避免每帧每弹新建数组
 				var dir2: Vector2 = b.vel.normalized()
-				var side: Vector2 = dir2.orthogonal()
-				var pts := PackedVector2Array([
-					b.pos + dir2 * r * 1.9, b.pos + side * r * 0.75,
-					b.pos - dir2 * r * 1.2, b.pos - side * r * 0.75,
-				])
-				draw_colored_polygon(pts, Color(ecol.r, ecol.g, ecol.b, 0.82))
-				draw_polyline(_closed(pts), Color(0.12, 0.08, 0.18, 0.55), 1.5, true)
+				var tpl: Dictionary = _needle_tpl(r)
+				draw_set_transform(b.pos, dir2.angle(), Vector2.ONE)
+				draw_colored_polygon(tpl["fill"], Color(ecol.r, ecol.g, ecol.b, 0.82))
+				draw_polyline(tpl["line"], Color(0.12, 0.08, 0.18, 0.55), 1.5, true)
+				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 			"heavy", "plasma":
 				draw_arc(b.pos, r + 4.0, 0, TAU, 24, Color(ecol.r, ecol.g, ecol.b, 0.55), 2.0, true)
 			"mine":
@@ -2464,12 +2867,10 @@ func _draw_shield_orbit(alpha: float) -> void:
 		draw_circle(p, 9.0, Color(0.16, 0.42, 0.46, 0.95 * alpha))
 		draw_circle(p, 6.5, Color(0.37, 0.88, 0.93, 0.98 * alpha))
 		draw_circle(p + Vector2(-2, -2), 2.5, Color(1.0, 0.98, 0.88, 0.95 * alpha))
-		var hex := PackedVector2Array()
-		for k in range(6):
-			var ha := a + TAU * float(k) / 6.0
-			hex.append(p + Vector2(cos(ha), sin(ha)) * 11.0)
-		hex.append(hex[0])
-		draw_polyline(hex, Color(1.0, 0.78, 0.22, 0.90 * alpha), 2.0, true)
+		# D1：复用六边形模板 + 旋转/平移变换，避免每帧每层新建 PackedVector2Array
+		draw_set_transform(p, a, Vector2.ONE)
+		draw_polyline(shield_hex_tpl, Color(1.0, 0.78, 0.22, 0.90 * alpha), 2.0, true)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 func _draw_engine_flame(alpha: float, tint: Color) -> void:
@@ -2526,16 +2927,16 @@ func _draw_enemies() -> void:
 			_blob(e.pos, e.size * 1.55, Color(1.0, 0.85, 0.45, 0.18), 6)
 			draw_arc(e.pos, e.size * 1.34, 0, TAU, 36, Color(1.0, 0.82, 0.35, 0.55), 2.0, true)
 			star_dot(e.pos + Vector2(e.size * 1.25, -e.size * 1.05), 5.0, Color(1, 0.9, 0.55))
-		if not _draw_ship("enemy_" + e.kind, e.pos, vis, ang, Color(1.04, 1.04, 1.02)):
+		if not _draw_ship(e.art_main, e.pos, vis, ang, Color(1.04, 1.04, 1.02)):
 			draw_circle(e.pos, e.size * 1.45, Color(base.r, base.g, base.b, 0.12))
 			var pts := _enemy_shape(e)
 			draw_colored_polygon(pts, Color(base.r, base.g, base.b, 0.92))
 			draw_polyline(_closed(pts), accent, 1.2, true)
 		else:
-			_draw_ship("enemy_" + e.kind + "_mask", e.pos, vis, ang,
+			_draw_ship(e.art_mask, e.pos, vis, ang,
 				Color(1.0, 0.98, 0.93, 0.08))
 			if e.flash > 0.0:
-				_draw_ship("enemy_" + e.kind + "_mask", e.pos, vis, ang,
+				_draw_ship(e.art_mask, e.pos, vis, ang,
 					Color(1, 1, 1, clampf(e.flash / 0.08, 0.0, 1.0) * 0.25))
 		if e.max_hp > 20.0:
 			var w: float = e.size * 2.0
@@ -2553,12 +2954,10 @@ func _draw_shadow(center: Vector2, radius: float, col: Color) -> void:
 
 
 func star_dot(c: Vector2, r: float, col: Color) -> void:
-	var pts := PackedVector2Array()
-	for i in range(8):
-		var a := -PI * 0.5 + PI * float(i) / 4.0
-		var rr := r if i % 2 == 0 else r * 0.35
-		pts.append(c + Vector2(cos(a), sin(a)) * rr)
-	draw_colored_polygon(pts, col)
+	# D1：单位八芒星模板 + 缩放变换，避免每帧为每个精英新建顶点数组
+	draw_set_transform(c, 0.0, Vector2(r, r))
+	draw_colored_polygon(star8_unit_tpl, col)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 func _enemy_shape(e: Enemy) -> PackedVector2Array:

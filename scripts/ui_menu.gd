@@ -75,7 +75,7 @@ static func draw(ci: CanvasItem, skin: UISkin, main: Node, vw: float, vh: float,
 			"出击 %d · 最远 %02d · 图鉴 %d/%d" % [int(main.runs), int(main.stat_best_zone),
 			int(main.boss_archive_count()), CFG.BOSS_COUNT], 9, skin.INK_SOFT)
 	skin.text_right(ci, best_rect.end.x - 18.0, best_rect.position.y + 37.0,
-		"%d" % int(main.best_score), 24, skin.INK)
+		"%d" % int(main.best_for_mode()), 24, skin.INK)
 
 	# 难度胶囊
 	var names := ["巡航", "标准", "深渊"]

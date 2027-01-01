@@ -33,6 +33,9 @@ func resolve() -> void:
 					m.sfx.play_hit()
 					m._feel_freeze(CFG.FREEZE_HIT)
 				m.boss.damage_flash()
+				if m.boss.dying:
+					# 进入崩解：清残弹/光束 + 给玩家覆盖崩解动画的无敌帧，避免同归于尽丢结算
+					m._on_boss_dying()
 				if m.fx != null:
 					m.fx.hit(b.pos, m._html_color("#FFF0C2"))
 				m.score += int(roundf(10.0 * float(diff["scoreMul"])))
@@ -118,7 +121,9 @@ func kill_enemy(index: int, diff: Dictionary) -> void:
 	# 超频击杀延长（Unity：0.11/0.26，封顶 OverdriveMax）
 	if m.overdrive > 0.0:
 		var ext := CFG.OVERDRIVE_ELITE_KILL_EXTEND if e.elite else CFG.OVERDRIVE_KILL_EXTEND
-		m.overdrive = minf(CFG.OVERDRIVE_MAX, m.overdrive + ext)
+		# 与触发共用同一上限：高加成超频（>9.5s）时击杀延长不得把剩余时间截短
+		var od_cap := CFG.overdrive_cap(float(m.upgrades.get("overdrive_bonus", 0.0)))
+		m.overdrive = minf(od_cap, m.overdrive + ext)
 	var at := e.pos
 	var was_volatile := e.affix == "volatile"
 	var was_splitter := e.kind == "splitter"

@@ -25,7 +25,7 @@ static func draw(ci: CanvasItem, skin: UISkin, main: Node, vw: float, vh: float,
 	skin.text(ci, score_r.position + Vector2(16, 68), "擦弹 %d" % int(main.graze), skin.TEXT_SM,
 		Color(skin.INK_SOFT.r, skin.INK_SOFT.g, skin.INK_SOFT.b, 0.85))
 	skin.text_right(ci, score_r.end.x - 14.0, score_r.position.y + 68.0,
-		"最高 %d" % int(main.best_score), skin.TEXT_SM,
+		"最高 %d" % int(main.best_for_mode()), skin.TEXT_SM,
 		Color(skin.INK_SOFT.r, skin.INK_SOFT.g, skin.INK_SOFT.b, 0.72))
 	var combo := int(main.multiplier)
 	if combo > 1:

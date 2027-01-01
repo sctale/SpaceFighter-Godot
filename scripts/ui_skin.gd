@@ -191,6 +191,66 @@ func icon_heart(ci: CanvasItem, c: Vector2, r: float, color: Color) -> void:
 	ci.draw_colored_polygon(pts, color)
 
 
+func icon_music(ci: CanvasItem, c: Vector2, r: float, color: Color) -> void:
+	# 双音符：两枚符头 + 竖杆 + 顶部横梁（C4：替代字体子集不含的 ♪♫）
+	ci.draw_circle(c + Vector2(-r * 0.42, r * 0.55), r * 0.36, color)
+	ci.draw_circle(c + Vector2(r * 0.48, r * 0.38), r * 0.36, color)
+	ci.draw_line(c + Vector2(-r * 0.12, r * 0.50), c + Vector2(-r * 0.12, -r * 0.72), color, r * 0.22)
+	ci.draw_line(c + Vector2(r * 0.78, r * 0.32), c + Vector2(r * 0.78, -r * 0.90), color, r * 0.22)
+	ci.draw_colored_polygon(PackedVector2Array([
+		c + Vector2(-r * 0.12, -r * 0.72), c + Vector2(r * 0.78, -r * 0.90),
+		c + Vector2(r * 0.78, -r * 0.55), c + Vector2(-r * 0.12, -r * 0.37)]), color)
+
+
+func icon_sound(ci: CanvasItem, c: Vector2, r: float, color: Color) -> void:
+	# 喇叭 + 两道声波
+	ci.draw_colored_polygon(PackedVector2Array([
+		c + Vector2(-r, -r * 0.30), c + Vector2(-r * 0.45, -r * 0.30),
+		c + Vector2(r * 0.10, -r * 0.80), c + Vector2(r * 0.10, r * 0.80),
+		c + Vector2(-r * 0.45, r * 0.30), c + Vector2(-r, r * 0.30)]), color)
+	ci.draw_arc(c + Vector2(r * 0.18, 0), r * 0.42, -0.85, 0.85, 12, color, maxf(1.5, r * 0.16), true)
+	ci.draw_arc(c + Vector2(r * 0.18, 0), r * 0.80, -0.85, 0.85, 16, color, maxf(1.5, r * 0.16), true)
+
+
+func icon_shake(ci: CanvasItem, c: Vector2, r: float, color: Color) -> void:
+	# 屏幕 + 左右震动折线
+	ci.draw_rect(Rect2(c + Vector2(-r * 0.55, -r * 0.78), Vector2(r * 1.10, r * 1.56)), color, false, maxf(1.5, r * 0.16))
+	for s in [-1.0, 1.0]:
+		ci.draw_line(c + Vector2(s * r * 0.92, -r * 0.45), c + Vector2(s * r * 1.12, -r * 0.15), color, maxf(1.5, r * 0.14))
+		ci.draw_line(c + Vector2(s * r * 1.12, -r * 0.15), c + Vector2(s * r * 0.92, r * 0.15), color, maxf(1.5, r * 0.14))
+		ci.draw_line(c + Vector2(s * r * 0.92, r * 0.15), c + Vector2(s * r * 1.12, r * 0.45), color, maxf(1.5, r * 0.14))
+
+
+func icon_vibrate(ci: CanvasItem, c: Vector2, r: float, color: Color) -> void:
+	# 手机 + 两侧震动弧
+	ci.draw_rect(Rect2(c + Vector2(-r * 0.42, -r * 0.85), Vector2(r * 0.84, r * 1.70)), color, false, maxf(1.5, r * 0.16))
+	ci.draw_circle(c + Vector2(0, r * 0.62), maxf(1.0, r * 0.10), color)
+	ci.draw_arc(c, r * 0.95, -0.45, 0.45, 10, color, maxf(1.2, r * 0.14), true)
+	ci.draw_arc(c, r * 0.95, PI - 0.45, PI + 0.45, 10, color, maxf(1.2, r * 0.14), true)
+
+
+func icon_globe(ci: CanvasItem, c: Vector2, r: float, color: Color) -> void:
+	# 地球：圆 + 经线椭圆 + 纬线（C4：替代 🌐）
+	var w := maxf(1.4, r * 0.14)
+	ci.draw_arc(c, r * 0.90, 0, TAU, 28, color, w, true)
+	var meridian := PackedVector2Array()
+	for i in range(25):
+		var a := TAU * float(i) / 24.0
+		meridian.append(c + Vector2(cos(a) * r * 0.42, sin(a) * r * 0.90))
+	ci.draw_polyline(meridian, color, w, true)
+	ci.draw_line(c + Vector2(-r * 0.86, 0), c + Vector2(r * 0.86, 0), color, w * 0.85)
+	ci.draw_line(c + Vector2(-r * 0.66, -r * 0.48), c + Vector2(r * 0.66, -r * 0.48), color, w * 0.75)
+	ci.draw_line(c + Vector2(-r * 0.66, r * 0.48), c + Vector2(r * 0.66, r * 0.48), color, w * 0.75)
+
+
+func icon_bolt(ci: CanvasItem, c: Vector2, r: float, color: Color) -> void:
+	# 闪电（C4：替代 ⚡）
+	ci.draw_colored_polygon(PackedVector2Array([
+		c + Vector2(r * 0.22, -r), c + Vector2(-r * 0.58, r * 0.10),
+		c + Vector2(-r * 0.05, r * 0.10), c + Vector2(-r * 0.25, r),
+		c + Vector2(r * 0.58, -r * 0.14), c + Vector2(r * 0.05, -r * 0.14)]), color)
+
+
 func icon_gear(ci: CanvasItem, c: Vector2, r: float, color: Color) -> void:
 	for i in range(8):
 		var a := TAU * float(i) / 8.0

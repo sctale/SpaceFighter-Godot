@@ -1,5 +1,48 @@
 # Changelog
 
+## 1.15.1 — 2027-01-01
+
+**fix / REVIEW 缺陷修复与体验优化**
+
+- **Boss「裂隙光幕」对齐原版**：弹墙列坐标与青环缺口提示统一到屏幕固定坐标系
+  （`GameConfig.wall_col_x/wall_gap_center_x`，不再跟随 Boss 悬停偏移，此前提示与
+  实际缺口最多错位 ±100~146px）；补齐原版 `1.92s` 一轮齐射。新增 verify/selftest 断言。
+- **超频上限修复**：`overdrive_cap(bonus) = max(9.5, 7 + bonus)`，高加成（≥10s）时
+  击杀延长不再把剩余时间截回 9.5s；「超频延长」卡最多 3 层（+4.5s，单次最长 11.5s）。
+- **三僚机槽位**：`DRONE_SLOTS_3` 改为四机编队前三槽 `(-104,0)/(104,0)/(-52,6)`，
+  全部 1/2/3/4 机槽位统一满足 `y ≤ 9`、`|x| ≥ 42`，不压底部 HUD；3→4 架时不再重排。
+- **Android 震动**：导出预设新增 `VIBRATE` 权限（APK 此前无任何权限，震动开关在真机无效）；
+  `verify-apk.ps1` 增加权限校验。
+- **等离子弹参数对齐原版**：精英重弹等离子弹 `life 3.2 / split 6`（此前误用 9s）；
+  Boss 重弹压制的 `split: 7` 不再被忽略（`_enemy_spawn_bullet` 无条件读取 `extra.split`）。
+- **重开/回菜单清理表现状态**：`_reset_game` / `_to_menu` 清零 hitstop、慢镜、震屏、
+  边缘闪、确认窗口与残留光束；暂停→重新出击不再继承上局慢镜/冻结。
+- **存档隔离与纪录分离**：
+  - `-selftest` 使用独立 `user://selftest.cfg` 并在结束删除，不再改写真实 `save.cfg`；
+    `-shot` / `-play` / `-boss` 调试模式使用 `user://debug_mode.cfg`；`-shot victory`
+    不再落盘最高分；自检结束恢复内存统计并静默音频（退出不再报资源泄漏警告）。
+  - 巡航/无尽最高分分离为 `[score] best_campaign` / `best_endless_score`（旧档 `best`
+    按巡航最高分迁移，旧值若曾被无尽写脏需自行清档）；菜单/HUD/结算/新纪录判定按模式取值。
+  - 自检 17 → 28 项，数值门禁 226 → 250 项。
+- **自动换线同步清零 `swap_idle`**：`WeaponSystem.line_changed` 信号覆盖手动/升级包/换线箱/
+  满级解锁所有路径；修复旧 Boss 因 lambda 引用环泄漏（`Boss.release_refs`）。
+- **Boss 崩解窗口保护**：血量归零瞬间清残弹/光束 + 给玩家 1.3s 无敌，避免崩解 1.2s 内被
+  残弹反杀导致首杀记录与通关结算丢失；水雷/等离子破片统一受 420 敌弹上限约束。
+- **局内禁用 1/2/3 切难度**：难度只在主菜单选择，防止中途切换混用弹速与分数倍率。
+- **Android 返回键接管**（`quit_on_go_back=false`）：游戏中→暂停；暂停→恢复；
+  结算→主菜单；设置页→关闭；升级选卡→忽略。
+- **首星区入场横幅**：进入游戏边沿强制弹出「星区 01 · 裂隙入口」；新增 `-shot zone_banner`。
+- **设置页**：音乐/音效/震屏/震动/语言/灵敏度图标改 `UISkin` 矢量绘制（不再依赖
+  字体子集不含的 emoji/符号字形）；语言行置灰为「中文 · 即将支持」，不注册点击热区。
+- **性能/质量**：绘制热路径复用模板（shard/needle 轮廓缓存、护盾六边形、精英星标、
+  敌机纹理键缓存）、`FXLayer` 满池改 O(1) 覆写、背景 shader uniform 按需上传；
+  宝石得分使用 `CFG.CRATE_GEM_SCORE`；清理未使用变量/参数。
+- **工程**：`project.yaml` build 改 Android；README 导出路径统一、顶部截图更新为 v1.15.1、
+  操作说明同步；`export_presets.cfg` 签名密码清空改为环境变量
+  `GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD`。
+- 验证：`VERIFY_OK checks=250`、`SELFTEST_OK n=28`（无退出泄漏警告）。
+- Android versionName `1.15.1` / code `35`。
+
 ## 1.15.0 — 2026-12-29
 
 **feat / 审美与游戏性 Round 3：生涯记录与成就 + 击杀音效**

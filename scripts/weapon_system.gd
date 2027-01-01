@@ -6,6 +6,10 @@ extends RefCounted
 
 const CFG := preload("res://scripts/game_config.gd")
 
+## 任意路径成功换线（手动换线 / 升级包 / 换线箱 / 解锁满级线）都会发出，
+## 供 Main 同步清零 swap_idle（驻留共鸣与换线箱计时）。
+signal line_changed(id: String)
+
 
 class LineState:
 	var id: String
@@ -69,15 +73,13 @@ func level() -> int:
 # ---- 纯函数（门禁直接断言）----
 
 static func interval(id: String, lvl: int, od: bool, detuned: bool) -> float:
-	var def: Dictionary = CFG.WEAPON_LINES[id]
 	var rates: Array = CFG.FIRE_INTERVALS[id]
 	var base := float(rates[clampi(lvl, 1, 5) - 1])
 	return base * (CFG.OVERDRIVE_FIRE_RATE_MUL if od else 1.0) * (CFG.DETUNED_INTERVAL_MUL if detuned else 1.0)
 
 
 static func charge_cost(id: String, lvl: int, unlocked: int, od: bool, detuned: bool) -> float:
-	var def: Dictionary = CFG.WEAPON_LINES[id]
-	return float(def["drain"]) * interval(id, lvl, od, detuned) * (CFG.SOLO_DRAIN_MUL if unlocked < 2 else 1.0)
+	return float(CFG.WEAPON_LINES[id]["drain"]) * interval(id, lvl, od, detuned) * (CFG.SOLO_DRAIN_MUL if unlocked < 2 else 1.0)
 
 
 static func resonance_gain(well_timed: bool, target_charge: float, target_detuned: bool) -> bool:
@@ -233,6 +235,7 @@ func select_weapon(id: String) -> bool:
 	else:
 		resonance = 0.0
 		_res_timer = 0.0
+	line_changed.emit(id)
 	return true
 
 
