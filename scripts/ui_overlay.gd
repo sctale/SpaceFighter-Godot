@@ -381,9 +381,8 @@ func _draw_results(vw: float, vh: float, st: float, sb: float, flash: String) ->
 	var shown := int(roundf(float(main.score) * cnt))
 	skin.text_center(self, vw * 0.5, card.position.y + 228.0, "%d" % shown, 44, skin.INK, 0)
 	skin.text_center(self, vw * 0.5, card.position.y + 248.0, "得分", 10, skin.INK_SOFT, 0)
-	# 新纪录徽章：分数滚动完后弹入（1.02s 之后）；按当前模式最高分判定
-	if int(main.score) >= int(main.best_for_mode()) and int(main.score) > 0 \
-			and _modal_t > 1.02:
+	# 新纪录徽章：分数滚动完后弹入（1.02s 之后）；严格大于开局前纪录（平纪录不显示）
+	if bool(main.new_record) and int(main.score) > 0 and _modal_t > 1.02:
 		var nk := _ease_out(clampf((_modal_t - 1.02) / 0.22, 0.0, 1.0))
 		var rr := Rect2(vw * 0.5 - 74.0, card.position.y + 258.0 + (1.0 - nk) * 6.0, 148.0, 24.0)
 		skin.panel(self, rr, skin.GOLD, 8.0, skin.BORDER, 2.0, false)

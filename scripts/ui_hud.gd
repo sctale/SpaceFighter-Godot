@@ -117,7 +117,7 @@ static func draw(ci: CanvasItem, skin: UISkin, main: Node, vw: float, vh: float,
 	var wp_r := Rect2(safe_left + 14.0, bottom - 86.0, 216.0, 86.0)
 	skin.panel(ci, wp_r, Color(skin.BG_PANEL.r, skin.BG_PANEL.g, skin.BG_PANEL.b, 0.93), 18.0, skin.BORDER, 3.0, true)
 	var wdef: Dictionary = CFG.WEAPON_LINES[String(main.weapons.active_id)]
-	var wtint := Color.html(String(wdef["tint"]))
+	var wtint: Color = main._html_color(String(wdef["tint"]))
 	ci.draw_circle(wp_r.position + Vector2(27, 32), 18.0, Color(wtint.r, wtint.g, wtint.b, 0.18))
 	ci.draw_arc(wp_r.position + Vector2(27, 32), 18.0, 0, TAU, 28, wtint, 2.0, true)
 	draw_weapon_icon(ci, wp_r.position + Vector2(27, 32), String(main.weapons.active_id), wtint)

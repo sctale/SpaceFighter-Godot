@@ -82,7 +82,9 @@ func resolve_player_hazards() -> void:
 				continue
 			if pb.pos.distance_to(hit_center) <= CFG.PHASE_RADIUS + pb.radius:
 				pb.phased = true
-				m.score += CFG.PHASE_SCORE_PER_BULLET
+				m.graze += 1
+				m.sector_grazes += 1
+				m.score += int(roundf(CFG.PHASE_SCORE_PER_BULLET * m.multiplier))
 				m._gain_nova(CFG.PHASE_NOVA_PER_BULLET)
 				m._spawn_mote(pb.pos)
 	if m.player_invuln > 0.0:
@@ -97,6 +99,8 @@ func resolve_player_hazards() -> void:
 		if not b.grazed and d2 <= graze_r * graze_r and d2 > hit_r * hit_r:
 			b.grazed = true
 			m.graze += 1
+			m.sector_grazes += 1
+			m.score += int(roundf(CFG.GRAZE_SCORE * m.multiplier))
 			m._gain_nova(CFG.NOVA_ON_GRAZE)
 			m._spawn_mote(b.pos)
 		elif d2 <= hit_r * hit_r:
@@ -175,6 +179,7 @@ func player_hit() -> void:
 		m._feel_freeze(CFG.FREEZE_HIT)
 	else:
 		# 船体受击：清弹、慢镜、武器惩罚、丢僚机、重生位移
+		m.sector_hits += 1
 		m.player_lives -= 1
 		m.hurt_flash = 0.7
 		m.player_invuln = CFG.INVULN_AFTER_HULL_HIT
@@ -206,6 +211,7 @@ func player_hit() -> void:
 		# 死亡立即关闭突破草稿，避免结算被三选一卡片挡住
 		m.upgrade_pending = false
 		m.upgrade_options.clear()
+		m._mark_new_record()
 		m._save_best()
 		m._record_run()
 		m.sfx.play_boom()

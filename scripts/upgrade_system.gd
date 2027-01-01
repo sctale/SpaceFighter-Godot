@@ -123,6 +123,10 @@ func choose(index: int) -> void:
 		m.zone = m.zone + 1
 	else:
 		m.zone = mini(10, m.zone + 1)
+	# v1.15.2：新星区重新统计通关时间/受击/擦弹
+	m.sector_start_time = m.run_time
+	m.sector_hits = 0
+	m.sector_grazes = 0
 	# v1.15.0：最远星区即时落盘
 	m._note_zone_progress()
 	# AdvanceSector 对齐：换区清残敌/敌弹/光束，补给计时器按 Unity 原样延续

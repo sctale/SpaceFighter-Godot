@@ -4,7 +4,7 @@ config_version=5
 
 [application]
 config/name="Space Fighter Godot"
-config/version="1.15.1"
+config/version="1.15.2"
 run/main_scene="res://scenes/Main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/quit_on_go_back=false

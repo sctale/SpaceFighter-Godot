@@ -8,9 +8,13 @@ const MAX_PARTS := 420
 const MAX_TEXTS := 40
 
 var font: Font
+var main: Node
 var parts: Array = []
 var texts: Array = []
 var _rng := RandomNumberGenerator.new()
+# C1：碎片单位三角形模板（配合缩放变换，避免每帧每粒子新建 PackedVector2Array）
+var shard_tpl := PackedVector2Array([
+	Vector2(0.0, -1.0), Vector2(0.55, 0.6), Vector2(-0.55, 0.6)])
 
 
 func _ready() -> void:
@@ -43,7 +47,19 @@ func _push_text(tx: Dictionary) -> void:
 	_text_cursor = (_text_cursor + 1) % MAX_TEXTS
 
 
+## 清空粒子与漂浮文字（重开/回菜单时调用，避免上局特效残留）。
+func clear() -> void:
+	parts.clear()
+	texts.clear()
+	_part_cursor = 0
+	_text_cursor = 0
+	queue_redraw()
+
+
 func _process(delta: float) -> void:
+	# 菜单/暂停/选卡时冻结特效，不让粒子在背后继续衰减
+	if main != null and (bool(main.in_menu) or bool(main.paused) or bool(main.upgrade_pending)):
+		return
 	for i in range(parts.size() - 1, -1, -1):
 		var p: Dictionary = parts[i]
 		p["life"] = float(p["life"]) - delta
@@ -79,12 +95,9 @@ func _draw() -> void:
 			"shard":
 				var s := float(p["size"]) * (0.55 + k * 0.8)
 				var rot := float(p.get("rot", 0.0))
-				var pts := PackedVector2Array([
-					pos + Vector2(0, -s).rotated(rot),
-					pos + Vector2(s * 0.55, s * 0.6).rotated(rot),
-					pos + Vector2(-s * 0.55, s * 0.6).rotated(rot),
-				])
-				draw_colored_polygon(pts, col)
+				draw_set_transform(pos, rot, Vector2(s, s))
+				draw_colored_polygon(shard_tpl, col)
+				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 			"ring":
 				draw_arc(pos, float(p["radius"]), 0, TAU, 48, col, float(p.get("w", 3.0)), true)
 			"flash":

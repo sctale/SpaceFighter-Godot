@@ -30,6 +30,11 @@ const DRONE_ART := {
 	"gunner": "drone_seeker", "lance": "drone_cannon",
 	"aegis": "drone_support", "swarm": "drone_swarm",
 }
+# C2：尾焰顶点模板（基准长度 34px），每帧按 ln/34 纵向缩放，避免新建顶点数组
+var engine_outer_tpl := PackedVector2Array([
+	Vector2(-9.0, 0.0), Vector2(0.0, 34.0), Vector2(9.0, 0.0)])
+var engine_inner_tpl := PackedVector2Array([
+	Vector2(-4.5, 1.0), Vector2(0.0, 21.76), Vector2(4.5, 1.0)])
 
 class Bullet:
 	var pos: Vector2
@@ -144,6 +149,11 @@ var clear_hold := 0.0      # Boss 击破后的结算缓冲（Unity Intermission 
 var drones: Array = []
 
 var score := 0
+var new_record := false     # 结算页：本局分数严格大于开局前模式纪录（平纪录不显示）
+var run_time := 0.0         # 本局有效游玩时间（暂停/选卡/结算不计）
+var sector_start_time := 0.0
+var sector_hits := 0        # 本星区船体受击次数
+var sector_grazes := 0      # 本星区擦弹 + 相位穿弹次数
 var graze := 0
 # v1.2.0 裂隙碎片 / 星区突破
 var rift := 0
@@ -301,6 +311,7 @@ func _ready() -> void:
 			stars = 3
 			stat_new_boss = 9
 			# 只改内存供截图展示（不落盘，避免污染真实存档）
+			new_record = true
 			best_campaign_score = maxi(best_campaign_score, score)
 		elif _shot_mode == "menu_stats":
 			# v1.15.0：主菜单生涯统计行（出击 / 最远星区 / Boss 图鉴）
@@ -459,6 +470,7 @@ func _spawn_visuals() -> void:
 	add_child(backdrop)
 	fx = FXLayer.new()
 	fx.font = ui_font
+	fx.main = self
 	add_child(fx)
 	var layer := CanvasLayer.new()
 	layer.layer = 2
@@ -536,7 +548,7 @@ func _save_opts() -> void:
 	cfg.set_value("opt", "vibration", opt_vibration)
 	cfg.set_value("opt", "language", opt_language)
 	cfg.set_value("opt", "sensitivity", opt_sensitivity)
-	cfg.save("user://save.cfg")
+	cfg.save(save_path)
 
 
 func _apply_opts() -> void:
@@ -546,6 +558,11 @@ func _apply_opts() -> void:
 		music.enabled = opt_music
 		if not opt_music:
 			music.stop()
+
+
+## 结算新纪录判定：必须在 _save_best() 更新最高分之前调用（平纪录不算新纪录）。
+func _mark_new_record() -> void:
+	new_record = score > best_for_mode()
 
 
 func _save_best() -> void:
@@ -1152,6 +1169,160 @@ func _run_selftest() -> void:
 		failures += 1
 		print("SELFTEST_FAIL best score separation")
 
+	# 29) v1.15.2 A4：_save_opts 写独立存档 save_path，不污染真实 save.cfg
+	var opt_shake_before := opt_shake
+	_handle_ui_action("opt_shake")
+	var opt_cfg := ConfigFile.new()
+	var opt_ok: bool = opt_cfg.load("user://selftest.cfg") == OK \
+		and bool(opt_cfg.get_value("opt", "shake", not opt_shake)) == opt_shake
+	opt_shake = opt_shake_before
+	if not opt_ok:
+		failures += 1
+		print("SELFTEST_FAIL save opts path=%s shake=%s" % [save_path, str(opt_shake)])
+
+	# 30) v1.15.2 A3：新纪录严格大于旧纪录（平纪录不算新纪录）
+	var keep_c2 := best_campaign_score
+	var keep_mode2 := mode
+	mode = "campaign"
+	best_campaign_score = 100
+	_reset_game()
+	mode = "campaign"
+	score = 100
+	_mark_new_record()
+	var tie_ok: bool = not new_record
+	score = 101
+	_mark_new_record()
+	var beat_ok: bool = new_record
+	best_campaign_score = keep_c2
+	mode = keep_mode2
+	if not tie_ok or not beat_ok:
+		failures += 1
+		print("SELFTEST_FAIL new record tie=%s beat=%s" % [str(tie_ok), str(beat_ok)])
+
+	# 31) v1.15.2 A2：擦弹/相位计分乘连击倍率并计入星区统计
+	_reset_game()
+	player_shields = 0
+	player_invuln = 0.0
+	multiplier = 2
+	graze = 0
+	sector_grazes = 0
+	score = 0
+	var bg := Bullet.new(player_pos + Vector2(14.0, 0.0), Vector2.ZERO, 6.0, 1.0,
+		4.0, false, Color.WHITE, "orb")
+	bg.prev = bg.pos
+	enemy_bullets.append(bg)
+	collisions.resolve()
+	var graze_score_ok: bool = graze == 1 and sector_grazes == 1 and score == 8 \
+		and player_lives == 3
+	_reset_game()
+	player_shields = 0
+	player_invuln = 0.0
+	dash_t = 0.1
+	multiplier = 3
+	graze = 0
+	sector_grazes = 0
+	score = 0
+	var bp := Bullet.new(player_pos + Vector2(12.0, 0.0), Vector2.ZERO, 6.0, 1.0,
+		4.0, false, Color.WHITE, "orb")
+	bp.prev = bp.pos
+	enemy_bullets.append(bp)
+	collisions.resolve()
+	var phase_score_ok: bool = graze == 1 and sector_grazes == 1 and score == 18 \
+		and player_lives == 3
+	if not graze_score_ok or not phase_score_ok:
+		failures += 1
+		print("SELFTEST_FAIL graze/phase score graze=%s phase=%s"
+			% [str(graze_score_ok), str(phase_score_ok)])
+
+	# 32) v1.15.2 A1：星区通关结算整合时间/无伤/擦弹/补偿；船体受击计 sector_hits
+	_reset_game()
+	mode = "campaign"
+	zone = 1
+	score = 0
+	multiplier = 1
+	run_time = 60.0
+	sector_start_time = 10.0
+	sector_hits = 0
+	sector_grazes = 10
+	_start_boss()
+	boss.entered = true
+	boss.dying = true
+	boss.die_t = 1.3
+	_update_boss(0.0)
+	var clear_score_ok: bool = boss == null and boss_cleared and score == 11600
+	if not clear_score_ok:
+		failures += 1
+		print("SELFTEST_FAIL sector clear score=%d cleared=%s" % [score, str(boss_cleared)])
+	_reset_game()
+	player_shields = 0
+	player_invuln = 0.0
+	sector_hits = 0
+	var hb := Bullet.new(player_pos, Vector2.ZERO, 6.0, 1.0, 4.0, false, Color.WHITE, "orb")
+	hb.prev = player_pos
+	enemy_bullets.append(hb)
+	collisions.resolve()
+	if sector_hits != 1 or player_lives != 2:
+		failures += 1
+		print("SELFTEST_FAIL sector hits=%d lives=%d" % [sector_hits, player_lives])
+
+	# 33) v1.15.2 B1：FXLayer 暂停冻结，重开/回菜单清空粒子与文字
+	_reset_game()
+	fx.explode(player_pos, Color.WHITE, 20.0, false)
+	fx.float_text(player_pos, "FX", Color.WHITE, 14)
+	var fx_spawned: bool = not fx.parts.is_empty() and not fx.texts.is_empty()
+	paused = true
+	var fx_life_before := float(fx.parts[0]["life"])
+	fx._process(0.1)
+	var fx_frozen: bool = is_equal_approx(float(fx.parts[0]["life"]), fx_life_before)
+	paused = false
+	_reset_game()
+	var fx_cleared: bool = fx.parts.is_empty() and fx.texts.is_empty()
+	if not fx_spawned or not fx_frozen or not fx_cleared:
+		failures += 1
+		print("SELFTEST_FAIL fx spawn=%s frozen=%s cleared=%s"
+			% [str(fx_spawned), str(fx_frozen), str(fx_cleared)])
+
+	# 34) v1.15.2 A5：补给满级反馈/单线回充标签；船体上限 4 时 3 格触发命箱
+	_reset_game()
+	for l in weapons.lines:
+		l.unlocked = true
+		l.level = 5
+	weapons.active_id = "pulse"
+	score = 0
+	_apply_crate("weapon")
+	var full_weapon_ok: bool = score == CFG.CRATE_FULL_WEAPON_SCORE \
+		and weapons.active().level == 5 and not fx.texts.is_empty() \
+		and String(fx.texts[-1]["text"]) == "+%d" % CFG.CRATE_FULL_WEAPON_SCORE
+	score = 0
+	_apply_crate("prism")
+	var full_prism_ok: bool = score == CFG.CRATE_FULL_LINE_SCORE
+	score = 0
+	_apply_crate("swarm")
+	var full_swarm_ok: bool = score == CFG.CRATE_FULL_LINE_SCORE
+	_reset_game()
+	weapons.active().charge = 10.0
+	fx.clear()
+	_apply_crate("swap")
+	var solo_charge_ok: bool = is_equal_approx(weapons.active().charge, 55.0)
+	var solo_label_ok: bool = not fx.texts.is_empty() \
+		and String(fx.texts[-1]["text"]) == "武器回充"
+	_reset_game()
+	upgrades["max_hull"] = 4.0
+	player_lives = 3
+	crates.clear()
+	_deploy_sector_salvage()
+	var life_crates := 0
+	for c in crates:
+		if c.kind == "life":
+			life_crates += 1
+	var life_loot_ok: bool = life_crates == 1
+	if not full_weapon_ok or not full_prism_ok or not full_swarm_ok \
+			or not solo_charge_ok or not solo_label_ok or not life_loot_ok:
+		failures += 1
+		print("SELFTEST_FAIL crate feedback weapon=%s prism=%s swarm=%s solo=%s label=%s life=%d"
+			% [str(full_weapon_ok), str(full_prism_ok), str(full_swarm_ok),
+				str(solo_charge_ok), str(solo_label_ok), life_crates])
+
 	# 恢复内存态 + 清理测试存档 + 停止音频后延迟一帧退出（避免退出时资源泄漏警告）
 	runs = int(keep_state["runs"])
 	stat_kills = int(keep_state["kills"])
@@ -1173,7 +1344,7 @@ func _run_selftest() -> void:
 		sfx.stop_all()
 		sfx.enabled = opt_sfx
 	if failures == 0:
-		print("SELFTEST_OK n=28")
+		print("SELFTEST_OK n=34")
 	else:
 		print("SELFTEST_FAIL n=%d" % failures)
 	in_menu = true
@@ -1243,6 +1414,7 @@ func _process(delta: float) -> void:
 			rift = 32
 			total_kills = 120
 			best_campaign_score = 60000
+			new_record = true
 			stars = 2
 		if _shot_mode == "hurt" and _shot_t > wait - 0.3:
 			hurt_flash = 0.7
@@ -1285,6 +1457,7 @@ func _process(delta: float) -> void:
 		return
 	# v1.13.0：新手引导时间窗与星爆就绪脉冲（真实时间，暂停/升级时冻结）
 	tutorial_t += delta
+	run_time += delta
 	nova_ready_t = maxf(0.0, nova_ready_t - delta)
 	phase_banner_t = maxf(0.0, phase_banner_t - delta)
 
@@ -1714,13 +1887,12 @@ func _update_boss(delta: float) -> void:
 		if _mark_boss_defeated(int(boss.index)):
 			_save_stats()
 		score += int(roundf(3000.0 * float(CFG.DIFFICULTY[difficulty]["scoreMul"]) * multiplier))
-		# 过关结算：基础 + 星区 + 无伤奖励（对齐 web Clear* 常量）
+		# 过关结算（v1.15.2 A1）：时间 + 无伤 + 擦弹 + 基础星区分数统一乘 scoreMul，
+		# 再叠加 Unity 独有的星区补偿（对齐 game.js:1392-1449 / PARITY.md）
 		var diff: Dictionary = CFG.DIFFICULTY[difficulty]
-		var bonus := int(roundf((CFG.CLEAR_BASE_SCORE + CFG.CLEAR_BASE_PER_SECTOR * zone)
-			* float(diff["scoreMul"])))
-		if player_lives >= CFG.START_LIVES:
-			bonus += int(CFG.CLEAR_NO_HIT_BASE + CFG.CLEAR_NO_HIT_PER_SECTOR * zone)
-		bonus += int(CFG.SECTOR_COMPENSATION_PER_ZONE * zone)
+		var clear_info := CFG.sector_clear_bonus(zone, run_time - sector_start_time,
+			sector_hits, sector_grazes, float(diff["scoreMul"]))
+		var bonus := int(clear_info["total"])
 		score += bonus
 		if fx != null:
 			fx.float_text(boss.pos + Vector2(0, -40), "过关 +%d" % bonus, Color(1.0, 0.94, 0.72), 16)
@@ -1741,6 +1913,7 @@ func _update_boss(delta: float) -> void:
 			game_over = true
 			game_over_time = 0.0
 			stars = run_stars()
+			_mark_new_record()
 			_save_best()
 			_record_run()
 			sfx.play_nova()
@@ -1814,7 +1987,7 @@ func _drone_slots_for(count: int) -> Array:
 func _update_drones(delta: float) -> void:
 	var slots := _drone_slots()
 	var line_id := String(weapons.active_id)
-	var tint := Color.html(String(CFG.WEAPON_LINES[line_id]["tint"]))
+	var tint := _html_color(String(CFG.WEAPON_LINES[line_id]["tint"]))
 	var dmul := weapons.damage_mul()
 	for i in range(drones.size()):
 		var d: Dictionary = drones[i]
@@ -1919,7 +2092,7 @@ func _collect_supply() -> void:
 		kind = "drone"
 	elif reflect_t <= 0.0 and randf() < 0.25:
 		kind = "reflect"
-	elif player_lives <= 2 and randf() < 0.3:
+	elif player_lives < int(upgrades.get("max_hull", CFG.START_LIVES)) and randf() < 0.3:
 		kind = "life"
 	else:
 		var idx := CFG.weighted_pick([2, 2, 1, 1, 1, 1, 1], randf())
@@ -2019,7 +2192,7 @@ func _deploy_sector_salvage() -> void:
 	loot.append("drone" if drones.size() < CFG.MAX_DRONES else "life")
 	if weapons.unlocked_count() >= 2:
 		loot.append("swap")
-	if player_lives < 3:
+	if player_lives < int(upgrades.get("max_hull", CFG.START_LIVES)):
 		loot.append("life")
 	var px := player_pos.x
 	var py := clampf(player_pos.y - 240.0, view_size.y * 0.28, view_size.y * 0.72)
@@ -2048,9 +2221,11 @@ func _apply_crate(kind: String) -> void:
 				fx.pickup(player_pos, Color.html("#FFE9B0"), "+%d" % gem_pts)
 			return
 		"weapon":
-			if not weapons.grant_level():
+			if weapons.grant_level():
+				label = "武器强化 LV.%d" % weapons.active().level
+			else:
 				score += CFG.CRATE_FULL_WEAPON_SCORE
-			label = "武器强化 LV.%d" % weapons.active().level
+				label = "+%d" % CFG.CRATE_FULL_WEAPON_SCORE
 			col = Color.html("#FFD27A")
 		"shield":
 			if player_shields < CFG.MAX_SHIELDS:
@@ -2070,14 +2245,18 @@ func _apply_crate(kind: String) -> void:
 				label = "+%d" % CFG.CRATE_FULL_DRONE_SCORE
 			col = Color.html("#8FA4C9")
 		"prism":
-			if not weapons.grant_line("prism"):
+			if weapons.grant_line("prism"):
+				label = "棱镜线解锁/升级"
+			else:
 				score += CFG.CRATE_FULL_LINE_SCORE
-			label = "棱镜线解锁/升级"
+				label = "+%d" % CFG.CRATE_FULL_LINE_SCORE
 			col = Color.html("#FF6F91")
 		"swarm":
-			if not weapons.grant_line("swarm"):
+			if weapons.grant_line("swarm"):
+				label = "蜂群线解锁/升级"
+			else:
 				score += CFG.CRATE_FULL_LINE_SCORE
-			label = "蜂群线解锁/升级"
+				label = "+%d" % CFG.CRATE_FULL_LINE_SCORE
 			col = Color.html("#FFC24B")
 		"reflect":
 			reflect_t = CFG.REFLECT_DURATION
@@ -2096,7 +2275,7 @@ func _apply_crate(kind: String) -> void:
 				swap_idle = 0.0
 				label = "武器切换 · %s" % CFG.weapon_name(weapons.active_id, weapons.active().level)
 			else:
-				label = "三线回充"
+				label = "武器回充"
 			col = Color.html("#69F5DC")
 	if fx != null:
 		fx.pickup(player_pos, col, label)
@@ -2468,6 +2647,7 @@ func _continue_endless() -> void:
 	game_over = false
 	game_over_time = 0.0
 	stars = 0
+	new_record = false
 	enemy_bullets.clear()
 	beams.clear()
 	clear_hold = 0.0
@@ -2496,6 +2676,11 @@ func _to_menu() -> void:
 	score = 0
 	display_score = 0.0
 	display_boss_hp = 1.0
+	new_record = false
+	run_time = 0.0
+	sector_start_time = 0.0
+	sector_hits = 0
+	sector_grazes = 0
 	graze = 0
 	combo = 0
 	multiplier = 1
@@ -2508,6 +2693,8 @@ func _to_menu() -> void:
 	enemies.clear()
 	crates.clear()
 	drones.clear()
+	if fx != null:
+		fx.clear()
 	if boss != null:
 		boss.release_refs()
 	boss = null
@@ -2545,6 +2732,11 @@ func _reset_game() -> void:
 	score = 0
 	display_score = 0.0
 	display_boss_hp = 1.0
+	new_record = false
+	run_time = 0.0
+	sector_start_time = 0.0
+	sector_hits = 0
+	sector_grazes = 0
 	graze = 0
 	stars = 0
 	game_over = false
@@ -2584,6 +2776,8 @@ func _reset_game() -> void:
 	pity_weapon = 0
 	pity_drone = 0
 	drones.clear()
+	if fx != null:
+		fx.clear()
 	if backdrop != null:
 		backdrop.set_weather(weather_for_zone(1))
 	if music != null:
@@ -2737,7 +2931,7 @@ func _draw_beams() -> void:
 
 func _draw_crates() -> void:
 	for c in crates:
-		var tex := _ship_tex("crate_" + c.kind)
+		var tex := _ship_tex(c.art)
 		var side := 38.0 + sin(c.spin) * 2.0
 		_draw_shadow(c.pos + Vector2(0, 7), 16.0, Color(0.10, 0.06, 0.16, 0.20))
 		_blob(c.pos, 26.0, Color(1.0, 0.93, 0.72, 0.20), 5)
@@ -2877,12 +3071,12 @@ func _draw_engine_flame(alpha: float, tint: Color) -> void:
 	var flick := 0.86 + 0.20 * sin(Time.get_ticks_msec() * 0.045)
 	var boost := 1.6 if overdrive > 0.0 else 1.0
 	var ln := 34.0 * flick * boost
-	draw_set_transform(player_pos + Vector2(0, 30), player_bank, Vector2.ONE)
-	var outer := PackedVector2Array([Vector2(-9, 0), Vector2(0, ln), Vector2(9, 0)])
-	draw_colored_polygon(outer, Color(tint.r, tint.g, tint.b, 0.48 * alpha))
-	var inner := PackedVector2Array([Vector2(-4.5, 1), Vector2(0, ln * 0.64), Vector2(4.5, 1)])
-	draw_colored_polygon(inner, Color(1.0, 0.95, 0.78, 0.80 * alpha))
-	draw_circle(Vector2(0, 2), 5.0, Color(1.0, 0.98, 0.90, 0.55 * alpha))
+	# C2：模板顶点 + 纵向缩放（ln/34），不再每帧新建 PackedVector2Array
+	draw_set_transform(player_pos + Vector2(0, 30), player_bank, Vector2(1.0, ln / 34.0))
+	draw_colored_polygon(engine_outer_tpl, Color(tint.r, tint.g, tint.b, 0.48 * alpha))
+	draw_colored_polygon(engine_inner_tpl, Color(1.0, 0.95, 0.78, 0.80 * alpha))
+	draw_set_transform(player_pos + Vector2(0, 32), 0.0, Vector2.ONE)
+	draw_circle(Vector2.ZERO, 5.0, Color(1.0, 0.98, 0.90, 0.55 * alpha))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 

@@ -308,6 +308,31 @@ func _initialize() -> void:
 	# ---- v1.13.0：新手引导局数 ----
 	_eq(failures, "beh.tutorial.runs", CFG.TUTORIAL_RUNS, 3)
 
+	# ---- v1.15.2：擦弹/相位计分与星区通关结算对齐原版 ----
+	_eq(failures, "beh.graze.score", CFG.GRAZE_SCORE, 4)
+	_eq(failures, "beh.phase.score", CFG.PHASE_SCORE_PER_BULLET, 6)
+	var sc1 := CFG.sector_clear_bonus(1, 50.0, 0, 20, 1.0)
+	_eq(failures, "beh.clear.z1.time", sc1["time"], 1600)
+	_eq(failures, "beh.clear.z1.clean", sc1["clean"], 1400)
+	_eq(failures, "beh.clear.z1.graze", sc1["graze"], 400)
+	_eq(failures, "beh.clear.z1.base", sc1["base"], 8300)
+	_eq(failures, "beh.clear.z1.comp", sc1["compensation"], 500)
+	_eq(failures, "beh.clear.z1.total", sc1["total"], 8800)
+	var sc2 := CFG.sector_clear_bonus(5, 100.0, 2, 10, 1.0)
+	_eq(failures, "beh.clear.z5overtime.time", sc2["time"], 0)
+	_eq(failures, "beh.clear.z5overtime.clean", sc2["clean"], 0)
+	_eq(failures, "beh.clear.z5overtime.graze", sc2["graze"], 200)
+	_eq(failures, "beh.clear.z5overtime.base", sc2["base"], 8700)
+	_eq(failures, "beh.clear.z5overtime.comp", sc2["compensation"], 2500)
+	_eq(failures, "beh.clear.z5overtime.total", sc2["total"], 11200)
+	var sc3 := CFG.sector_clear_bonus(3, 70.0, 0, 5, 1.35)
+	_eq(failures, "beh.clear.z3mul.time", sc3["time"], 800)
+	_eq(failures, "beh.clear.z3mul.clean", sc3["clean"], 1800)
+	_eq(failures, "beh.clear.z3mul.graze", sc3["graze"], 100)
+	_eq(failures, "beh.clear.z3mul.base", sc3["base"], 12690)
+	_eq(failures, "beh.clear.z3mul.comp", sc3["compensation"], 1500)
+	_eq(failures, "beh.clear.z3mul.total", sc3["total"], 14190)
+
 	if failures.is_empty():
 		print("VERIFY_OK checks=%d" % checks)
 		quit(0)

@@ -11,6 +11,7 @@ const KINDS := ["weapon", "drone", "life", "shield", "gem", "swap", "reflect", "
 var pos := Vector2.ZERO
 var vel := Vector2.ZERO
 var kind := "weapon"
+var art := "crate_weapon"   # 绘制缓存键，避免每帧拼接 "crate_" + kind
 var age := 0.0
 var dead := false
 var spin := 0.0
@@ -19,6 +20,7 @@ var spin := 0.0
 func setup(p_pos: Vector2, p_kind: String) -> void:
 	pos = p_pos
 	kind = p_kind if KINDS.has(p_kind) else "weapon"
+	art = "crate_" + kind
 	vel = Vector2(0, CFG.CRATE_FALL_SPEED)
 
 

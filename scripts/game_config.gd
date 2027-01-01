@@ -195,6 +195,7 @@ const DASH_INVULN := 0.36
 const PHASE_RADIUS := 34.0
 const PHASE_NOVA_PER_BULLET := 0.55
 const PHASE_SCORE_PER_BULLET := 6
+const GRAZE_SCORE := 4
 
 # ---- 无敌帧分级（entities.js:388,668；game.js:1198+）----
 const INVULN_ON_SPAWN := 1.6
@@ -695,3 +696,21 @@ static func weighted_pick(weights: Array, roll: float) -> int:
 		if r <= 0.0:
 			return i
 	return weights.size() - 1
+
+
+## 星区通关结算（game.js:1392-1449）：时间/无伤/擦弹奖励并入 base 后统一乘 scoreMul；
+## Unity 独有的星区补偿（500×zone）保留在倍率之外（PARITY.md）。
+static func sector_clear_bonus(zone: int, clear_time: float, sector_hits: int,
+		sector_grazes: int, score_mul: float) -> Dictionary:
+	var z := maxi(1, zone)
+	var time_bonus := maxf(0.0,
+		roundf((CLEAR_TIME_BONUS_BASE - clear_time) * CLEAR_TIME_BONUS_PER_SECOND))
+	var clean_bonus := (CLEAR_NO_HIT_BASE + CLEAR_NO_HIT_PER_SECTOR * z) if sector_hits == 0 else 0.0
+	var graze_bonus := float(maxi(0, sector_grazes)) * CLEAR_GRAZE_PER_HIT
+	var base := roundf((CLEAR_BASE_SCORE + CLEAR_BASE_PER_SECTOR * z
+		+ time_bonus + clean_bonus + graze_bonus) * score_mul)
+	var compensation := roundf(SECTOR_COMPENSATION_PER_ZONE * z)
+	return {
+		"time": int(time_bonus), "clean": int(clean_bonus), "graze": int(graze_bonus),
+		"base": int(base), "compensation": int(compensation), "total": int(base + compensation),
+	}
