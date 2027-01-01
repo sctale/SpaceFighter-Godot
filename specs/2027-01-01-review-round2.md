@@ -1,6 +1,6 @@
 # SPEC：REVIEW 第二轮修复与优化（v1.15.2）
 
-> 2027-01-01。**状态：代码与验证已完成，发布执行中。** 来源：对 v1.15.1 的代码 REVIEW（星区结算/擦弹相位计分对齐原版、
+> 2027-01-01。**状态：已完成（全部批次 A-D，已发布 v1.15.2 / 工坊 tag `v2027.01.01-3`）。** 来源：对 v1.15.1 的代码 REVIEW（星区结算/擦弹相位计分对齐原版、
 > 新纪录平局误判、`_save_opts` 存档路径污染、补给满级反馈与命箱条件、FX 残留/绘制热路径）。
 > 纪律：只修缺陷、对齐原版、补测试与文档；不新增玩法；核心数值以 `reference/web/www/js` 为准。
 
@@ -105,4 +105,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\.trae\skills\godot-build\v
 - [x] 门禁、selftest、截图（gameover/victory/play）全绿；真实 `save.cfg` 前后不变。
 - [x] 导出 `SpaceFighter-Godot-v1.15.2.apk` 且 `verify-apk.ps1` 五项全绿。
 - [x] SPEC 与代码一起本地提交（sctale 身份，只 add 本任务文件）。
-- [ ] 发布：push main、tag `v1.15.2`、GitHub Release 只上传 APK；同步 SCTale 工坊站点并验证 VERIFY_OK。
+- [x] 发布：push main、tag `v1.15.2`、GitHub Release 只上传 APK；同步 SCTale 工坊站点并验证 VERIFY_OK。
